@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+
+# PlatformIO / Firmware
+firmware/.pio/
+firmware/.vscode/
+firmware/include/secrets.h
+
+# Python / uv
+host/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Logs / Temporary
+*.log
