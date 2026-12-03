@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .i18n import DEFAULT_LANGUAGE, normalize_language
 from .transport import DEFAULT_HOST, DEFAULT_PORT, clamp_brightness
 
 
@@ -13,6 +14,7 @@ from .transport import DEFAULT_HOST, DEFAULT_PORT, clamp_brightness
 class AppSettings:
     """User preferences persisted across launches."""
 
+    language: str = DEFAULT_LANGUAGE
     device_name: str = ""
     effect_id: str = "peak_bars"
     num_bands: int = 32
@@ -31,6 +33,7 @@ class AppSettings:
     def clamped(self) -> AppSettings:
         """Return a copy with all numeric/enum fields clamped to safe ranges."""
         return AppSettings(
+            language=normalize_language(self.language),
             device_name=str(self.device_name or ""),
             effect_id=str(self.effect_id or "peak_bars"),
             num_bands=64 if int(self.num_bands) == 64 else 32,
@@ -80,6 +83,7 @@ def load_settings(path: Path | None = None) -> AppSettings:
     defaults = AppSettings()
     try:
         loaded = AppSettings(
+            language=str(raw.get("language", defaults.language)),
             device_name=str(raw.get("device_name", defaults.device_name)),
             effect_id=str(raw.get("effect_id", defaults.effect_id)),
             num_bands=int(raw.get("num_bands", defaults.num_bands)),

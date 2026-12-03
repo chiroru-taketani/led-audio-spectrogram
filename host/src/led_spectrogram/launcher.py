@@ -16,7 +16,7 @@ _INFO_PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleDisplayName</key>
   <string>{app_name}</string>
   <key>CFBundleIdentifier</key>
-  <string>jp.chiroru.led-audio-spectrogram</string>
+  <string>io.github.led-audio-spectrogram</string>
   <key>CFBundleVersion</key>
   <string>0.1.0</string>
   <key>CFBundleShortVersionString</key>

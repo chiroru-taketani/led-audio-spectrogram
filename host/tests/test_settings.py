@@ -13,6 +13,7 @@ from led_spectrogram.settings import AppSettings, load_settings, save_settings
 def test_settings_roundtrip_and_clamping(tmp_path: Path) -> None:
     cfg_path = tmp_path / "nested" / "settings.json"
     original = AppSettings(
+        language="en",
         device_name="BlackHole 2ch",
         effect_id="waterfall",
         num_bands=64,
@@ -31,6 +32,7 @@ def test_settings_roundtrip_and_clamping(tmp_path: Path) -> None:
     save_settings(original, cfg_path)
     loaded = load_settings(cfg_path)
 
+    assert loaded.language == "en"
     assert loaded.device_name == "BlackHole 2ch"
     assert loaded.effect_id == "waterfall"
     assert loaded.num_bands == 64
@@ -51,6 +53,9 @@ def test_load_settings_missing_or_corrupt_falls_back(tmp_path: Path) -> None:
     corrupt = tmp_path / "corrupt.json"
     corrupt.write_text("{broken json", encoding="utf-8")
     assert load_settings(corrupt) == AppSettings()
+
+    # Unknown language falls back safely to 'ja'
+    assert AppSettings(language="fr").clamped().language == "ja"
 
 
 def test_build_macos_app_bundle_creates_executable_launcher(tmp_path: Path) -> None:

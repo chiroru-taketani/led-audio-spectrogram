@@ -24,7 +24,7 @@ from led_spectrogram.transport import (
     PACKET_SIZE,
     UdpFrameTransport,
 )
-from led_spectrogram.ui import MainWindow
+from led_spectrogram.ui import MainWindow, SetupGuideDialog
 
 
 @pytest.fixture(scope="module")
@@ -238,12 +238,12 @@ def test_main_window_start_all_and_auto_show_now_playing(qapp: QApplication) -> 
         window._start_all_btn.setChecked(True)  # noqa: SLF001
         window._on_start_all_clicked(True)  # noqa: SLF001
         assert window._udp_enabled_chk.isChecked() is True  # noqa: SLF001
-        assert window._start_all_btn.text() == "Stop All"  # noqa: SLF001
+        assert window._start_all_btn.text() == "すべて停止"  # noqa: SLF001
 
         window._start_all_btn.setChecked(False)  # noqa: SLF001
         window._on_start_all_clicked(False)  # noqa: SLF001
         assert window._udp_enabled_chk.isChecked() is False  # noqa: SLF001
-        assert window._start_all_btn.text() == "Start All"  # noqa: SLF001
+        assert window._start_all_btn.text() == "すべて開始"  # noqa: SLF001
 
         # Track change triggers temporary Now Playing overlay when enabled
         window._auto_show_np_chk.setChecked(True)  # noqa: SLF001
@@ -253,5 +253,63 @@ def test_main_window_start_all_and_auto_show_now_playing(qapp: QApplication) -> 
         overlay_frame = window.step_frame()
         assert int(np.max(overlay_frame)) > 0
         assert window._auto_np_until > 0.0  # noqa: SLF001
+    finally:
+        window.close()
+
+
+def test_main_window_language_switch_reset_and_guide(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    del qapp
+    cfg_path = tmp_path / "settings.json"
+    window = MainWindow(settings_path=cfg_path, auto_start_timer=False, enable_tray=False)
+    try:
+        # Default UI is Japanese
+        assert window._setup_guide_btn.text() == "設定ガイド"  # noqa: SLF001
+        assert window._start_all_btn.text() == "すべて開始"  # noqa: SLF001
+
+        # Switch to English
+        en_idx = window._lang_combo.findData("en")  # noqa: SLF001
+        assert en_idx >= 0
+        window._lang_combo.setCurrentIndex(en_idx)  # noqa: SLF001
+        assert window._setup_guide_btn.text() == "Setup Guide"  # noqa: SLF001
+        assert window._start_all_btn.text() == "Start All"  # noqa: SLF001
+
+        # Modify values then reset_to_defaults keeps language but resets values
+        window.brightness_slider.setValue(120)
+        window._np_duration_spin.setValue(15)  # noqa: SLF001
+        window.reset_to_defaults()
+        assert window.brightness == 64
+        assert window._np_duration_spin.value() == 6  # noqa: SLF001
+        assert window._setup_guide_btn.text() == "Setup Guide"  # noqa: SLF001
+
+        # SetupGuideDialog renders localized guide HTML
+        guide = SetupGuideDialog("ja", parent=window)
+        assert "BlackHole 2ch" in guide._text.toPlainText()  # noqa: SLF001
+        guide.close()
+    finally:
+        window.close()
+
+
+def test_main_window_test_udp_connection(
+    qapp: QApplication,
+    udp_loopback: tuple[object, int],
+) -> None:
+    del qapp
+    recv_sock, port = udp_loopback
+    transport = UdpFrameTransport(host="127.0.0.1", port=port, async_resolve=False)
+    window = MainWindow(
+        transport=transport,
+        auto_start_timer=False,
+        persist_settings=False,
+        enable_tray=False,
+    )
+    try:
+        ok, msg = window.test_udp_connection()
+        assert ok is True
+        assert "127.0.0.1" in msg
+        packets = [recv_sock.recvfrom(2048)[0] for _ in range(NUM_CHUNKS)]  # type: ignore[attr-defined]
+        assert len(packets) == NUM_CHUNKS
     finally:
         window.close()
