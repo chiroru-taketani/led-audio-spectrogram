@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from .audio import AudioCapture, AudioDeviceInfo, list_input_devices
 from .effects import COLORMAP_LABELS, EFFECT_REGISTRY, Effect, EffectContext
 from .fft import SpectrumAnalyzer
+from .media import MediaPoller, MediaTrack, is_media_control_available
 from .patterns import PATTERN_NAMES, generate_test_pattern
 from .transport import (
     DEFAULT_HOST,
@@ -115,6 +116,7 @@ class MainWindow(QMainWindow):
         audio_capture: AudioCapture | None = None,
         analyzer: SpectrumAnalyzer | None = None,
         transport: UdpFrameTransport | None = None,
+        media_poller: MediaPoller | None = None,
         auto_start_timer: bool = True,
         fps: int = 30,
     ) -> None:
@@ -139,6 +141,8 @@ class MainWindow(QMainWindow):
 
         self._devices: list[AudioDeviceInfo] = []
         self._effect: Effect = EFFECT_REGISTRY.create("peak_bars")
+        self._media_poller = media_poller or MediaPoller()
+        self._last_media_display = ""
         self._start_time = time.monotonic()
         self._last_tick_time = self._start_time
         self._fps = max(10, min(60, int(fps)))
@@ -151,6 +155,7 @@ class MainWindow(QMainWindow):
         self._timer.setInterval(max(10, int(round(1000.0 / self._fps))))
         self._timer.timeout.connect(self.step_frame)
         if auto_start_timer:
+            self._media_poller.start()
             self._timer.start()
 
     @property
@@ -206,6 +211,14 @@ class MainWindow(QMainWindow):
         self._audio_status_label = QLabel("Stopped", audio_group)
         self._audio_status_label.setWordWrap(True)
         audio_form.addRow("Status:", self._audio_status_label)
+
+        self._media_status_label = QLabel("Not detected", audio_group)
+        self._media_status_label.setWordWrap(True)
+        if not is_media_control_available():
+            self._media_status_label.setToolTip(
+                "Tip: brew install media-control for YouTube Music and all macOS apps"
+            )
+        audio_form.addRow("Now Playing:", self._media_status_label)
         controls_row.addWidget(audio_group, stretch=1)
 
         # --- Visualizer / Effect Group ---
@@ -431,12 +444,27 @@ class MainWindow(QMainWindow):
                 f"Connecting to {self._transport.host}:{self._transport.port}..."
             )
 
+    def _update_media_label(self, track: MediaTrack) -> None:
+        if track.has_info:
+            if track.title and track.artist:
+                text = f"{track.title} - {track.artist}"
+            else:
+                text = track.title or track.artist
+        else:
+            text = "Not detected"
+        if text != self._last_media_display:
+            self._last_media_display = text
+            self._media_status_label.setText(text)
+
     def step_frame(self) -> np.ndarray:
         """Advance one animation/FFT frame, update preview, and optionally send UDP."""
         now = time.monotonic()
         dt = max(1e-3, min(0.2, now - self._last_tick_time))
         self._last_tick_time = now
         elapsed = now - self._start_time
+
+        track = self._media_poller.get_track()
+        self._update_media_label(track)
 
         if self._test_pattern_chk.isChecked():
             pattern_id = str(self._pattern_combo.currentData() or "color_bars")
@@ -457,6 +485,9 @@ class MainWindow(QMainWindow):
                 colormap=cmap_id,
                 waveform=samples,
                 timestamp=elapsed,
+                media_title=track.title,
+                media_artist=track.artist,
+                media_playing=track.is_playing,
             )
             frame = self._effect.render(ctx)
 
@@ -477,6 +508,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: object) -> None:
         self._timer.stop()
+        self._media_poller.stop()
         self._audio.stop()
         self._transport.close()
         super().closeEvent(event)  # type: ignore[arg-type]

@@ -13,6 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from led_spectrogram.audio import AudioCapture, AudioRingBuffer
+from led_spectrogram.media import MediaPoller, MediaTrack
 from led_spectrogram.transport import (
     HEADER_FORMAT,
     HEADER_SIZE,
@@ -144,7 +145,13 @@ def test_main_window_switches_all_registered_effects(qapp: QApplication) -> None
             window._effect_combo.itemData(i)  # noqa: SLF001
             for i in range(window._effect_combo.count())  # noqa: SLF001
         ]
-        for expected in ("peak_bars", "waterfall", "mirror_bars", "oscilloscope"):
+        for expected in (
+            "peak_bars",
+            "waterfall",
+            "mirror_bars",
+            "oscilloscope",
+            "now_playing",
+        ):
             assert expected in effect_ids
 
         for idx in range(window._effect_combo.count()):  # noqa: SLF001
@@ -152,5 +159,32 @@ def test_main_window_switches_all_registered_effects(qapp: QApplication) -> None
             frame = window.step_frame()
             assert frame.shape == (32, 64, 3)
             assert frame.dtype == np.uint8
+    finally:
+        window.close()
+
+
+def test_main_window_displays_now_playing_from_poller(qapp: QApplication) -> None:
+    del qapp
+    poller = MediaPoller(
+        fetcher=lambda: MediaTrack(
+            title="夜に駆ける",
+            artist="YOASOBI",
+            is_playing=True,
+            source="mock",
+        )
+    )
+    poller.poll_once()
+
+    window = MainWindow(media_poller=poller, auto_start_timer=False)
+    try:
+        idx = window._effect_combo.findData("now_playing")  # noqa: SLF001
+        assert idx >= 0
+        window._effect_combo.setCurrentIndex(idx)  # noqa: SLF001
+
+        frame = window.step_frame()
+        assert frame.shape == (32, 64, 3)
+        assert frame.dtype == np.uint8
+        assert int(np.max(frame)) > 0
+        assert window._media_status_label.text() == "夜に駆ける - YOASOBI"  # noqa: SLF001
     finally:
         window.close()

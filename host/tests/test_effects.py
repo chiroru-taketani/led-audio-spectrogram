@@ -10,6 +10,7 @@ from led_spectrogram.effects import (
     EFFECT_REGISTRY,
     EffectContext,
     MirrorBarsEffect,
+    NowPlayingEffect,
     OscilloscopeEffect,
     PeakBarsEffect,
     WaterfallEffect,
@@ -96,7 +97,7 @@ def test_test_patterns_output_valid_frames() -> None:
 
 @pytest.mark.parametrize(
     "effect_id",
-    ["peak_bars", "waterfall", "mirror_bars", "oscilloscope"],
+    ["peak_bars", "waterfall", "mirror_bars", "oscilloscope", "now_playing"],
 )
 def test_all_registered_effects_render_and_reset(effect_id: str) -> None:
     effect = EFFECT_REGISTRY.create(effect_id)
@@ -111,6 +112,9 @@ def test_all_registered_effects_render_and_reset(effect_id: str) -> None:
             dt=1.0 / 30.0,
             colormap="neon",
             waveform=waveform,
+            media_title="Test Song",
+            media_artist="Test Artist",
+            media_playing=True,
         )
     )
     assert frame_neon.shape == (32, 64, 3)
@@ -124,6 +128,9 @@ def test_all_registered_effects_render_and_reset(effect_id: str) -> None:
             dt=1.0 / 30.0,
             colormap="fire",
             waveform=waveform,
+            media_title="Test Song",
+            media_artist="Test Artist",
+            media_playing=True,
         )
     )
     assert frame_fire.shape == (32, 64, 3)
@@ -207,3 +214,33 @@ def test_oscilloscope_waveform_none_and_decay() -> None:
     # Only the center baseline (y=15 or 16) is lit on zero waveform
     lit_after_reset = np.where(np.any(frame_reset > 0, axis=(1, 2)))[0]
     assert lit_after_reset.size <= 2
+
+
+def test_now_playing_scrolling_and_fallback() -> None:
+    effect = NowPlayingEffect(scroll_speed=20.0)
+    silence = np.zeros(32, dtype=np.float32)
+
+    # Empty track shows fallback text cleanly
+    frame_empty = effect.render(EffectContext(spectrum=silence))
+    assert frame_empty.shape == (32, 64, 3)
+    assert int(np.max(frame_empty)) > 0
+
+    # Long title scrolls across frames when dt advances
+    long_title = "A VERY LONG TRACK TITLE THAT SCROLLS ACROSS THE LED MATRIX"
+    frame_t0 = effect.render(
+        EffectContext(
+            spectrum=silence,
+            dt=0.25,
+            media_title=long_title,
+            media_artist="ARTIST",
+        )
+    )
+    frame_t1 = effect.render(
+        EffectContext(
+            spectrum=silence,
+            dt=0.25,
+            media_title=long_title,
+            media_artist="ARTIST",
+        )
+    )
+    assert not np.array_equal(frame_t0, frame_t1)

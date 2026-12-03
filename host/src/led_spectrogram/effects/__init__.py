@@ -18,6 +18,7 @@ from .colormaps import (
     sample_colormap,
 )
 from .mirror_bars import MirrorBarsEffect
+from .now_playing import NowPlayingEffect
 from .oscilloscope import OscilloscopeEffect
 from .peak_bars import PeakBarsEffect
 from .waterfall import WaterfallEffect
@@ -33,6 +34,7 @@ __all__ = [
     "EffectContext",
     "EffectRegistry",
     "MirrorBarsEffect",
+    "NowPlayingEffect",
     "OscilloscopeEffect",
     "PeakBarsEffect",
     "WaterfallEffect",

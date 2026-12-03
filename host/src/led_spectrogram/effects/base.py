@@ -25,6 +25,9 @@ class EffectContext:
     colormap: str = "neon"
     waveform: np.ndarray | None = None
     timestamp: float = 0.0
+    media_title: str = ""
+    media_artist: str = ""
+    media_playing: bool = False
 
 
 class Effect(ABC):
