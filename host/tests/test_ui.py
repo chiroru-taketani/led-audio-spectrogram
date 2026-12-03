@@ -134,3 +134,23 @@ def test_audio_ring_buffer_and_safe_failure(monkeypatch: pytest.MonkeyPatch) -> 
     assert err is not None
     assert len(errors) == 1
     assert cap.is_running is False
+
+
+def test_main_window_switches_all_registered_effects(qapp: QApplication) -> None:
+    del qapp
+    window = MainWindow(auto_start_timer=False)
+    try:
+        effect_ids = [
+            window._effect_combo.itemData(i)  # noqa: SLF001
+            for i in range(window._effect_combo.count())  # noqa: SLF001
+        ]
+        for expected in ("peak_bars", "waterfall", "mirror_bars", "oscilloscope"):
+            assert expected in effect_ids
+
+        for idx in range(window._effect_combo.count()):  # noqa: SLF001
+            window._effect_combo.setCurrentIndex(idx)  # noqa: SLF001
+            frame = window.step_frame()
+            assert frame.shape == (32, 64, 3)
+            assert frame.dtype == np.uint8
+    finally:
+        window.close()

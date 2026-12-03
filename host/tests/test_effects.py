@@ -9,7 +9,10 @@ from led_spectrogram.effects import (
     COLORMAPS,
     EFFECT_REGISTRY,
     EffectContext,
+    MirrorBarsEffect,
+    OscilloscopeEffect,
     PeakBarsEffect,
+    WaterfallEffect,
 )
 from led_spectrogram.patterns import PATTERN_NAMES, generate_test_pattern
 
@@ -89,3 +92,118 @@ def test_test_patterns_output_valid_frames() -> None:
         assert frame.shape == (32, 64, 3)
         assert frame.dtype == np.uint8
         assert int(np.max(frame)) > 0
+
+
+@pytest.mark.parametrize(
+    "effect_id",
+    ["peak_bars", "waterfall", "mirror_bars", "oscilloscope"],
+)
+def test_all_registered_effects_render_and_reset(effect_id: str) -> None:
+    effect = EFFECT_REGISTRY.create(effect_id)
+    spectrum = np.linspace(0.2, 1.0, 32, dtype=np.float32)
+    waveform = np.sin(np.linspace(0.0, 4.0 * np.pi, 512, dtype=np.float32)).astype(
+        np.float32
+    )
+
+    frame_neon = effect.render(
+        EffectContext(
+            spectrum=spectrum,
+            dt=1.0 / 30.0,
+            colormap="neon",
+            waveform=waveform,
+        )
+    )
+    assert frame_neon.shape == (32, 64, 3)
+    assert frame_neon.dtype == np.uint8
+    assert int(np.max(frame_neon)) > 0
+
+    effect.reset()
+    frame_fire = effect.render(
+        EffectContext(
+            spectrum=spectrum,
+            dt=1.0 / 30.0,
+            colormap="fire",
+            waveform=waveform,
+        )
+    )
+    assert frame_fire.shape == (32, 64, 3)
+    assert not np.array_equal(frame_neon, frame_fire)
+
+
+def test_waterfall_scrolls_upward() -> None:
+    effect = WaterfallEffect()
+    loud = np.linspace(0.2, 1.0, 64, dtype=np.float32)
+    frame1 = effect.render(EffectContext(spectrum=loud, colormap="neon"))
+    bottom_row = frame1[-1].copy()
+    assert int(np.max(bottom_row)) > 0
+    assert int(np.max(frame1[:-1])) == 0
+
+    silence = np.zeros(64, dtype=np.float32)
+    frame2 = effect.render(EffectContext(spectrum=silence, colormap="neon"))
+    assert np.array_equal(frame2[-2], bottom_row)
+    assert int(np.max(frame2[-1])) == 0
+
+    effect.reset()
+    frame3 = effect.render(EffectContext(spectrum=silence, colormap="neon"))
+    assert int(np.max(frame3)) == 0
+
+
+@pytest.mark.parametrize("num_bands", [32, 64])
+def test_mirror_bars_vertical_symmetry(num_bands: int) -> None:
+    effect = MirrorBarsEffect(hold_time=0.05, gravity=2.0)
+    spectrum = np.linspace(0.1, 0.9, num_bands, dtype=np.float32)
+
+    frame1 = effect.render(EffectContext(spectrum=spectrum, dt=1.0 / 30.0))
+    assert np.array_equal(frame1[:16][::-1], frame1[16:])
+    assert int(np.max(frame1)) > 0
+
+    # Symmetry must hold while peak dots are falling on silence
+    zeros = np.zeros(num_bands, dtype=np.float32)
+    frame2 = effect.render(EffectContext(spectrum=zeros, dt=0.10))
+    assert np.array_equal(frame2[:16][::-1], frame2[16:])
+
+
+def test_oscilloscope_waveform_none_and_decay() -> None:
+    effect = OscilloscopeEffect()
+
+    # Safe handling when waveform is None
+    frame_none = effect.render(
+        EffectContext(spectrum=np.zeros(32, dtype=np.float32), waveform=None)
+    )
+    assert frame_none.shape == (32, 64, 3)
+    assert frame_none.dtype == np.uint8
+
+    # Sine wave draws across multiple rows and decays on silence
+    t = np.linspace(0.0, 4.0 * np.pi, 512, dtype=np.float32)
+    sine = np.sin(t).astype(np.float32)
+    frame_sine = effect.render(
+        EffectContext(
+            spectrum=np.zeros(32, dtype=np.float32),
+            waveform=sine,
+            dt=1.0 / 30.0,
+        )
+    )
+    lit_rows = np.where(np.any(frame_sine > 0, axis=(1, 2)))[0]
+    assert lit_rows.size > 5
+
+    zero_wave = np.zeros(512, dtype=np.float32)
+    frame_decay = effect.render(
+        EffectContext(
+            spectrum=np.zeros(32, dtype=np.float32),
+            waveform=zero_wave,
+            dt=1.0 / 30.0,
+        )
+    )
+    assert int(np.sum(frame_decay)) < int(np.sum(frame_sine))
+
+    effect.reset()
+    frame_reset = effect.render(
+        EffectContext(
+            spectrum=np.zeros(32, dtype=np.float32),
+            waveform=zero_wave,
+            dt=1.0 / 30.0,
+        )
+    )
+    # Only the center baseline (y=15 or 16) is lit on zero waveform
+    lit_after_reset = np.where(np.any(frame_reset > 0, axis=(1, 2)))[0]
+    assert lit_after_reset.size <= 2

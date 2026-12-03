@@ -10,7 +10,17 @@ from .base import (
     EffectRegistry,
     register_effect,
 )
-from .peak_bars import COLORMAP_LABELS, COLORMAPS, PeakBarsEffect
+from .colormaps import (
+    COLORMAP_LABELS,
+    COLORMAPS,
+    get_colormap,
+    interpolate_lut,
+    sample_colormap,
+)
+from .mirror_bars import MirrorBarsEffect
+from .oscilloscope import OscilloscopeEffect
+from .peak_bars import PeakBarsEffect
+from .waterfall import WaterfallEffect
 
 __all__ = [
     "COLORMAPS",
@@ -22,6 +32,12 @@ __all__ = [
     "Effect",
     "EffectContext",
     "EffectRegistry",
+    "MirrorBarsEffect",
+    "OscilloscopeEffect",
     "PeakBarsEffect",
+    "WaterfallEffect",
+    "get_colormap",
+    "interpolate_lut",
     "register_effect",
+    "sample_colormap",
 ]
