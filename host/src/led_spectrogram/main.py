@@ -142,6 +142,7 @@ def run_gui() -> int:
 
     app = QApplication(sys.argv)
     window = MainWindow()
+    app.setWindowIcon(window.windowIcon())
     window.resize(860, 620)
     window.show()
     return app.exec()

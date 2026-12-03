@@ -60,9 +60,14 @@ def test_build_macos_app_bundle_creates_executable_launcher(tmp_path: Path) -> N
 
     plist = app_path / "Contents" / "Info.plist"
     launcher = app_path / "Contents" / "MacOS" / "led-spectrogram-launcher"
+    icns = app_path / "Contents" / "Resources" / "AppIcon.icns"
     assert plist.is_file()
     assert launcher.is_file()
-    assert "LED Spectrogram" in plist.read_text(encoding="utf-8")
+    assert icns.is_file()
+    plist_text = plist.read_text(encoding="utf-8")
+    assert "LED Spectrogram" in plist_text
+    assert "CFBundleIconFile" in plist_text
+    assert "AppIcon" in plist_text
     script_text = launcher.read_text(encoding="utf-8")
     assert str(host_dir.resolve()) in script_text
     assert "led_spectrogram.main" in script_text

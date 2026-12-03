@@ -181,6 +181,7 @@ class MainWindow(QMainWindow):
         self._tray_cmap_actions: dict[str, QAction] = {}
         self._tray_start_action: QAction | None = None
 
+        self.setWindowIcon(self._load_app_icon())
         self._build_ui()
         self._apply_dark_style()
         self._apply_settings()
@@ -631,6 +632,15 @@ class MainWindow(QMainWindow):
         save_settings(self._settings, self._settings_path)
 
     @staticmethod
+    def _load_app_icon() -> QIcon:
+        icon_path = Path(__file__).resolve().parent / "assets" / "app_icon.png"
+        if icon_path.is_file():
+            icon = QIcon(str(icon_path))
+            if not icon.isNull():
+                return icon
+        return MainWindow._create_tray_icon()
+
+    @staticmethod
     def _create_tray_icon() -> QIcon:
         pixmap = QPixmap(32, 32)
         pixmap.fill(QColor(15, 17, 23))
@@ -649,7 +659,7 @@ class MainWindow(QMainWindow):
     def _setup_tray_icon(self) -> None:
         if not self._enable_tray or not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        tray = QSystemTrayIcon(self._create_tray_icon(), self)
+        tray = QSystemTrayIcon(self._load_app_icon(), self)
         tray.setToolTip("LED Audio Spectrogram")
         menu = QMenu(self)
 

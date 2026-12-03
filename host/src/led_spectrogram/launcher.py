@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 _INFO_PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
@@ -24,6 +25,8 @@ _INFO_PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
   <string>APPL</string>
   <key>CFBundleExecutable</key>
   <string>led-spectrogram-launcher</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -53,13 +56,19 @@ def build_macos_app_bundle(
     app_dir = output_dir.expanduser().resolve() / f"{app_name}.app"
     contents_dir = app_dir / "Contents"
     macos_dir = contents_dir / "MacOS"
+    resources_dir = contents_dir / "Resources"
     macos_dir.mkdir(parents=True, exist_ok=True)
+    resources_dir.mkdir(parents=True, exist_ok=True)
 
     plist_path = contents_dir / "Info.plist"
     plist_path.write_text(
         _INFO_PLIST_TEMPLATE.format(app_name=app_name),
         encoding="utf-8",
     )
+
+    icon_src = Path(__file__).resolve().parent / "assets" / "AppIcon.icns"
+    if icon_src.is_file():
+        shutil.copy2(icon_src, resources_dir / "AppIcon.icns")
 
     launcher_path = macos_dir / "led-spectrogram-launcher"
     launcher_path.write_text(
