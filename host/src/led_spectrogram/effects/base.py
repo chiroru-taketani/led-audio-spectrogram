@@ -28,6 +28,7 @@ class EffectContext:
     media_title: str = ""
     media_artist: str = ""
     media_playing: bool = False
+    scroll_speed: float = 18.0
 
 
 class Effect(ABC):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import struct
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -186,5 +187,71 @@ def test_main_window_displays_now_playing_from_poller(qapp: QApplication) -> Non
         assert frame.dtype == np.uint8
         assert int(np.max(frame)) > 0
         assert window._media_status_label.text() == "夜に駆ける - YOASOBI"  # noqa: SLF001
+    finally:
+        window.close()
+
+
+def test_main_window_persists_and_restores_settings(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    del qapp
+    cfg_path = tmp_path / "settings.json"
+
+    w1 = MainWindow(settings_path=cfg_path, auto_start_timer=False, enable_tray=False)
+    try:
+        idx = w1._effect_combo.findData("mirror_bars")  # noqa: SLF001
+        w1._effect_combo.setCurrentIndex(idx)  # noqa: SLF001
+        w1.brightness_slider.setValue(96)
+        w1._scroll_speed_slider.setValue(28)  # noqa: SLF001
+        w1._auto_start_chk.setChecked(True)  # noqa: SLF001
+        w1.save_current_settings()
+    finally:
+        w1.close()
+
+    assert cfg_path.is_file()
+
+    w2 = MainWindow(settings_path=cfg_path, auto_start_timer=False, enable_tray=False)
+    try:
+        assert w2._effect_combo.currentData() == "mirror_bars"  # noqa: SLF001
+        assert w2.brightness == 96
+        assert w2._scroll_speed_slider.value() == 28  # noqa: SLF001
+        assert w2._auto_start_chk.isChecked() is True  # noqa: SLF001
+    finally:
+        w2.close()
+
+
+def test_main_window_start_all_and_auto_show_now_playing(qapp: QApplication) -> None:
+    del qapp
+    current_track = MediaTrack(title="First Song", artist="Artist A", is_playing=True)
+    poller = MediaPoller(fetcher=lambda: current_track)
+    poller.poll_once()
+
+    window = MainWindow(
+        media_poller=poller,
+        auto_start_timer=False,
+        persist_settings=False,
+        enable_tray=False,
+    )
+    try:
+        # Start All enables UDP checkbox even if audio device is unavailable
+        window._start_all_btn.setChecked(True)  # noqa: SLF001
+        window._on_start_all_clicked(True)  # noqa: SLF001
+        assert window._udp_enabled_chk.isChecked() is True  # noqa: SLF001
+        assert window._start_all_btn.text() == "Stop All"  # noqa: SLF001
+
+        window._start_all_btn.setChecked(False)  # noqa: SLF001
+        window._on_start_all_clicked(False)  # noqa: SLF001
+        assert window._udp_enabled_chk.isChecked() is False  # noqa: SLF001
+        assert window._start_all_btn.text() == "Start All"  # noqa: SLF001
+
+        # Track change triggers temporary Now Playing overlay when enabled
+        window._auto_show_np_chk.setChecked(True)  # noqa: SLF001
+        window.step_frame()
+        current_track = MediaTrack(title="Next Song", artist="Artist B", is_playing=True)
+        poller.poll_once()
+        overlay_frame = window.step_frame()
+        assert int(np.max(overlay_frame)) > 0
+        assert window._auto_np_until > 0.0  # noqa: SLF001
     finally:
         window.close()

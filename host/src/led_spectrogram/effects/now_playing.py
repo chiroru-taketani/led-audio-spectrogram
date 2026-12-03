@@ -147,14 +147,21 @@ class NowPlayingEffect(Effect):
     display_name = "Now Playing"
     supported_colormaps = tuple(COLORMAPS.keys())
 
-    def __init__(self, scroll_speed: float = 18.0) -> None:
-        self._scroll_speed = max(1.0, float(scroll_speed))
+    def __init__(
+        self,
+        scroll_speed: float = 18.0,
+        initial_pause: float = 0.0,
+    ) -> None:
+        self._scroll_speed = max(4.0, float(scroll_speed))
+        self._initial_pause = max(0.0, float(initial_pause))
+        self._pause_elapsed = 0.0
         self._last_title = ""
         self._last_artist = ""
         self._title_offset = 0.0
         self._artist_offset = 0.0
 
     def reset(self) -> None:
+        self._pause_elapsed = 0.0
         self._last_title = ""
         self._last_artist = ""
         self._title_offset = 0.0
@@ -197,6 +204,7 @@ class NowPlayingEffect(Effect):
         color: tuple[int, int, int],
         offset: float,
         dt: float,
+        scroll_speed: float,
     ) -> float:
         if not text:
             return 0.0
@@ -217,7 +225,7 @@ class NowPlayingEffect(Effect):
             start = int(offset) % loop_w
             indices = (np.arange(FRAME_WIDTH) + start) % loop_w
             window = loop_mask[:, indices]
-            next_offset = (offset + self._scroll_speed * max(0.0, float(dt))) % loop_w
+            next_offset = (offset + scroll_speed * max(0.0, float(dt))) % loop_w
 
         h = min(mask.shape[0], FRAME_HEIGHT - y_top)
         if h <= 0:
@@ -257,15 +265,31 @@ class NowPlayingEffect(Effect):
         if title != self._last_title:
             self._last_title = title
             self._title_offset = 0.0
+            self._pause_elapsed = 0.0
         if artist != self._last_artist:
             self._last_artist = artist
             self._artist_offset = 0.0
+            self._pause_elapsed = 0.0
 
+        dt_val = max(0.0, float(ctx.dt))
+        if self._pause_elapsed < self._initial_pause:
+            self._pause_elapsed += dt_val
+            scroll_dt = 0.0
+        else:
+            scroll_dt = dt_val
+
+        speed = max(4.0, float(getattr(ctx, "scroll_speed", self._scroll_speed)))
         accent = lut[int(len(lut) * 0.65)]
         artist_color = (int(accent[0]), int(accent[1]), int(accent[2]))
 
         self._title_offset = self._blit_text_line(
-            frame, title, y_top=2, color=peak_color, offset=self._title_offset, dt=ctx.dt
+            frame,
+            title,
+            y_top=2,
+            color=peak_color,
+            offset=self._title_offset,
+            dt=scroll_dt,
+            scroll_speed=speed,
         )
         self._artist_offset = self._blit_text_line(
             frame,
@@ -273,7 +297,8 @@ class NowPlayingEffect(Effect):
             y_top=15,
             color=artist_color,
             offset=self._artist_offset,
-            dt=ctx.dt,
+            dt=scroll_dt,
+            scroll_speed=speed,
         )
         return frame
 

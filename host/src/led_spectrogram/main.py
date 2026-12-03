@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from pathlib import Path
 from typing import Sequence
 
+from .launcher import build_macos_app_bundle
 from .patterns import PATTERN_NAMES, generate_test_pattern
 from .transport import (
     DEFAULT_HOST,
@@ -61,6 +63,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=5.0,
         help="Duration in seconds for --test-pattern (<=0 runs until Ctrl+C, default: 5.0)",
+    )
+    parser.add_argument(
+        "--install-app",
+        action="store_true",
+        help="Create a macOS .app launcher bundle (default: ~/Applications/LED Spectrogram.app)",
+    )
+    parser.add_argument(
+        "--app-dir",
+        type=Path,
+        default=Path.home() / "Applications",
+        help="Output directory for --install-app (default: ~/Applications)",
     )
     return parser
 
@@ -137,6 +150,11 @@ def run_gui() -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.install_app:
+        app_path = build_macos_app_bundle(output_dir=args.app_dir)
+        print(f"[led-spectrogram] Installed macOS launcher -> {app_path}")
+        return 0
 
     if args.test_pattern:
         return run_test_pattern_cli(
