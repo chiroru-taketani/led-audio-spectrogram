@@ -244,3 +244,128 @@ def test_now_playing_scrolling_and_fallback() -> None:
         )
     )
     assert not np.array_equal(frame_t0, frame_t1)
+
+
+def test_now_playing_bundled_font_exists_and_loads() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from led_spectrogram.effects.now_playing import (
+        _BUNDLED_FONT_PATH,
+        _get_bundled_font_family,
+    )
+
+    assert _BUNDLED_FONT_PATH.is_file()
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    family = _get_bundled_font_family()
+    assert family == "KH Dot Kodenmachou 12 Ki"
+
+
+def test_render_text_mask_crisp_12px_glyphs() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from led_spectrogram.effects.now_playing import render_text_mask
+
+    _ = QApplication.instance() or QApplication([])
+
+    for sample in [
+        "夜に駆ける",
+        "米津玄師",
+        "がざだばぱ",
+        "YOASOBI",
+        "gjpqy",
+        "0123456789",
+        "&()[]'/-",
+        "鬱薔薇響",
+    ]:
+        mask = render_text_mask(sample, pixel_height=12)
+        assert mask.dtype == bool
+        assert mask.shape[0] == 12
+        assert mask.shape[1] > 0
+        assert int(np.count_nonzero(mask)) > 0
+
+    # Descenders (g, j, p, q, y) must extend below baseline into bottom rows (y >= 10)
+    desc_mask = render_text_mask("gjpqy", pixel_height=12)
+    assert np.any(desc_mask[10:, :])
+
+    # Lowercase and uppercase must render distinctly
+    assert not np.array_equal(
+        render_text_mask("abc", pixel_height=12),
+        render_text_mask("ABC", pixel_height=12),
+    )
+
+    # Brackets must not collapse into identical glyphs
+    assert not np.array_equal(
+        render_text_mask("(", pixel_height=12),
+        render_text_mask("[", pixel_height=12),
+    )
+
+
+def test_render_text_mask_no_horizontal_edge_clipping() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from led_spectrogram.effects.now_playing import render_text_mask
+
+    _ = QApplication.instance() or QApplication([])
+
+    # Leading & trailing negative-left-bearing / wide chars should fit inside mask
+    for ch in ["j", "g", "y", "夜", "駆", "ば", "]", "/"]:
+        mask = render_text_mask(ch, pixel_height=12)
+        assert mask.shape[0] == 12
+        assert mask.shape[1] >= 4
+        assert int(np.count_nonzero(mask)) > 0
+
+
+def test_render_ascii_fallback_lowercase_and_symbols() -> None:
+    from led_spectrogram.effects.now_playing import _FONT_5X7, _render_ascii_fallback
+
+    # All printable ASCII (0x20..0x7E) must be present
+    for code in range(0x20, 0x7F):
+        assert chr(code) in _FONT_5X7
+
+    # Lowercase must not be forced to uppercase
+    lower = _render_ascii_fallback("abc", pixel_height=12)
+    upper = _render_ascii_fallback("ABC", pixel_height=12)
+    assert not np.array_equal(lower, upper)
+
+    # Symbols &()[]' must not fall back to '?'
+    q_mask = _render_ascii_fallback("?", pixel_height=12)
+    for sym in ["&", "(", ")", "[", "]", "'"]:
+        sym_mask = _render_ascii_fallback(sym, pixel_height=12)
+        assert not np.array_equal(sym_mask, q_mask)
+
+
+def test_now_playing_dark_halo_dims_background_around_text() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    _ = QApplication.instance() or QApplication([])
+    spectrum = np.ones(64, dtype=np.float32)
+
+    effect_text = NowPlayingEffect()
+    frame_text = effect_text.render(
+        EffectContext(
+            spectrum=spectrum,
+            gain=1.0,
+            colormap="neon",
+            media_title="I",
+            media_artist="I",
+        )
+    )
+
+    effect_blank = NowPlayingEffect()
+    # Render with spaces to get pure background spectrum at identical rows
+    frame_bg = effect_blank.render(
+        EffectContext(
+            spectrum=spectrum,
+            gain=1.0,
+            colormap="neon",
+            media_title=" ",
+            media_artist=" ",
+        )
+    )
+
+    # Rows 1..14 around title 'I' (centered around x=31) must contain dimmed halo pixels
+    # strictly darker than the un-haloing background spectrum
+    bg_lum = frame_bg[2:14, 28:36].sum(axis=-1)
+    text_lum = frame_text[2:14, 28:36].sum(axis=-1)
+    assert np.any((text_lum > 0) & (text_lum < bg_lum))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Final
 
 import numpy as np
@@ -15,16 +16,34 @@ from .base import (
 )
 from .colormaps import COLORMAPS, get_colormap
 
-# Minimal 5x7 fallback bitmap font for environments without an active QApplication
+_BUNDLED_FONT_PATH: Final[Path] = (
+    Path(__file__).resolve().parent.parent
+    / "assets"
+    / "fonts"
+    / "KH-Dot-Kodenmachou-12-Ki.ttf"
+)
+_BUNDLED_FONT_FAMILY_CACHE: str | None = None
+_SCROLL_SEPARATOR: Final[str] = "・"
+
+# Full printable ASCII (0x20..0x7E) 5x7 fallback bitmap font for environments
+# without an active QApplication.
 _FONT_5X7: Final[dict[str, tuple[str, ...]]] = {
     " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
+    "!": ("00100", "00100", "00100", "00100", "00100", "00000", "00100"),
+    '"': ("01010", "01010", "01010", "00000", "00000", "00000", "00000"),
+    "#": ("01010", "01010", "11111", "01010", "11111", "01010", "01010"),
+    "$": ("00100", "01111", "10100", "01110", "00101", "11110", "00100"),
+    "%": ("11000", "11001", "00010", "00100", "01000", "10011", "00011"),
+    "&": ("01100", "10010", "10100", "01000", "10101", "10010", "01101"),
+    "'": ("00100", "00100", "01000", "00000", "00000", "00000", "00000"),
+    "(": ("00010", "00100", "01000", "01000", "01000", "00100", "00010"),
+    ")": ("01000", "00100", "00010", "00010", "00010", "00100", "01000"),
+    "*": ("00000", "00100", "10101", "01110", "10101", "00100", "00000"),
+    "+": ("00000", "00100", "00100", "11111", "00100", "00100", "00000"),
+    ",": ("00000", "00000", "00000", "00000", "00100", "00100", "01000"),
     "-": ("00000", "00000", "00000", "11111", "00000", "00000", "00000"),
-    "_": ("00000", "00000", "00000", "00000", "00000", "00000", "11111"),
     ".": ("00000", "00000", "00000", "00000", "00000", "01100", "01100"),
-    ":": ("00000", "01100", "01100", "00000", "01100", "01100", "00000"),
     "/": ("00001", "00010", "00010", "00100", "01000", "01000", "10000"),
-    "•": ("00000", "00000", "01110", "01110", "01110", "00000", "00000"),
-    "?": ("01110", "10001", "00001", "00110", "00100", "00000", "00100"),
     "0": ("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
     "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
     "2": ("01110", "10001", "00001", "00110", "01000", "10000", "11111"),
@@ -35,6 +54,13 @@ _FONT_5X7: Final[dict[str, tuple[str, ...]]] = {
     "7": ("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
     "8": ("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
     "9": ("01110", "10001", "10001", "01111", "00001", "00001", "01110"),
+    ":": ("00000", "01100", "01100", "00000", "01100", "01100", "00000"),
+    ";": ("00000", "01100", "01100", "00000", "01100", "00100", "01000"),
+    "<": ("00010", "00100", "01000", "10000", "01000", "00100", "00010"),
+    "=": ("00000", "00000", "11111", "00000", "11111", "00000", "00000"),
+    ">": ("01000", "00100", "00010", "00001", "00010", "00100", "01000"),
+    "?": ("01110", "10001", "00001", "00110", "00100", "00000", "00100"),
+    "@": ("01110", "10001", "10111", "10101", "10111", "10000", "01110"),
     "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
     "B": ("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
     "C": ("01110", "10001", "10000", "10000", "10000", "10001", "01110"),
@@ -61,13 +87,87 @@ _FONT_5X7: Final[dict[str, tuple[str, ...]]] = {
     "X": ("10001", "10001", "01010", "00100", "01010", "10001", "10001"),
     "Y": ("10001", "10001", "01010", "00100", "00100", "00100", "00100"),
     "Z": ("11111", "00001", "00010", "00100", "01000", "10000", "11111"),
+    "[": ("01110", "01000", "01000", "01000", "01000", "01000", "01110"),
+    "\\": ("10000", "01000", "01000", "00100", "00010", "00010", "00001"),
+    "]": ("01110", "00010", "00010", "00010", "00010", "00010", "01110"),
+    "^": ("00100", "01010", "10001", "00000", "00000", "00000", "00000"),
+    "_": ("00000", "00000", "00000", "00000", "00000", "00000", "11111"),
+    "`": ("01000", "00100", "00010", "00000", "00000", "00000", "00000"),
+    "a": ("00000", "00000", "01110", "00001", "01111", "10001", "01111"),
+    "b": ("10000", "10000", "11110", "10001", "10001", "10001", "11110"),
+    "c": ("00000", "00000", "01110", "10001", "10000", "10001", "01110"),
+    "d": ("00001", "00001", "01111", "10001", "10001", "10001", "01111"),
+    "e": ("00000", "00000", "01110", "10001", "11111", "10000", "01110"),
+    "f": ("00110", "01001", "01000", "11100", "01000", "01000", "01000"),
+    "g": ("00000", "00000", "01111", "10001", "01111", "00001", "01110"),
+    "h": ("10000", "10000", "11110", "10001", "10001", "10001", "10001"),
+    "i": ("00100", "00000", "01100", "00100", "00100", "00100", "01110"),
+    "j": ("00010", "00000", "00110", "00010", "00010", "10010", "01100"),
+    "k": ("10000", "10000", "10010", "10100", "11000", "10100", "10010"),
+    "l": ("01100", "00100", "00100", "00100", "00100", "00100", "01110"),
+    "m": ("00000", "00000", "11010", "10101", "10101", "10101", "10101"),
+    "n": ("00000", "00000", "11110", "10001", "10001", "10001", "10001"),
+    "o": ("00000", "00000", "01110", "10001", "10001", "10001", "01110"),
+    "p": ("00000", "00000", "11110", "10001", "11110", "10000", "10000"),
+    "q": ("00000", "00000", "01111", "10001", "01111", "00001", "00001"),
+    "r": ("00000", "00000", "10110", "11001", "10000", "10000", "10000"),
+    "s": ("00000", "00000", "01111", "10000", "01110", "00001", "11110"),
+    "t": ("01000", "01000", "11100", "01000", "01000", "01001", "00110"),
+    "u": ("00000", "00000", "10001", "10001", "10001", "10011", "01101"),
+    "v": ("00000", "00000", "10001", "10001", "10001", "01010", "00100"),
+    "w": ("00000", "00000", "10001", "10101", "10101", "10101", "01010"),
+    "x": ("00000", "00000", "10001", "01010", "00100", "01010", "10001"),
+    "y": ("00000", "00000", "10001", "10001", "01111", "00001", "01110"),
+    "z": ("00000", "00000", "11111", "00010", "00100", "01000", "11111"),
+    "{": ("00010", "00100", "00100", "01000", "00100", "00100", "00010"),
+    "|": ("00100", "00100", "00100", "00100", "00100", "00100", "00100"),
+    "}": ("01000", "00100", "00100", "00010", "00100", "00100", "01000"),
+    "~": ("00000", "01001", "10110", "00000", "00000", "00000", "00000"),
+    "•": ("00000", "00000", "01110", "01110", "01110", "00000", "00000"),
+    "・": ("00000", "00000", "00110", "00110", "00000", "00000", "00000"),
 }
 
-_MASK_CACHE: dict[tuple[str, int, bool], np.ndarray] = {}
+_MASK_CACHE: dict[tuple[str, int, bool, str], np.ndarray] = {}
+
+
+def _get_bundled_font_family() -> str | None:
+    """Register the bundled 12px pixel font with Qt when available and return its family."""
+    global _BUNDLED_FONT_FAMILY_CACHE
+
+    try:
+        from PySide6.QtGui import QFontDatabase
+        from PySide6.QtWidgets import QApplication
+    except ImportError:
+        return None
+
+    if QApplication.instance() is None:
+        return None
+
+    available_families = set(QFontDatabase.families())
+    if _BUNDLED_FONT_FAMILY_CACHE and _BUNDLED_FONT_FAMILY_CACHE in available_families:
+        return _BUNDLED_FONT_FAMILY_CACHE
+
+    if not _BUNDLED_FONT_PATH.is_file():
+        return None
+
+    font_id = QFontDatabase.addApplicationFont(str(_BUNDLED_FONT_PATH))
+    if font_id < 0:
+        return None
+
+    families = QFontDatabase.applicationFontFamilies(font_id)
+    if not families:
+        return None
+
+    family = families[0]
+    if family not in set(QFontDatabase.families()):
+        return None
+
+    _BUNDLED_FONT_FAMILY_CACHE = family
+    return family
 
 
 def _render_ascii_fallback(text: str, pixel_height: int) -> np.ndarray:
-    chars = [ch.upper() for ch in text]
+    chars = list(text)
     width = max(1, len(chars) * 6 - 1)
     mask = np.zeros((pixel_height, width), dtype=bool)
     y_offset = max(0, (pixel_height - 7) // 2)
@@ -84,14 +184,13 @@ def _render_ascii_fallback(text: str, pixel_height: int) -> np.ndarray:
     return mask
 
 
-def render_text_mask(text: str, pixel_height: int = 10) -> np.ndarray:
+def render_text_mask(text: str, pixel_height: int = 12) -> np.ndarray:
     """Rasterize text (including Japanese) into a (pixel_height, width) bool mask."""
     if not text:
         return np.zeros((pixel_height, 0), dtype=bool)
 
     qt_active = False
     try:
-        from PySide6.QtCore import QRect, Qt
         from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
         from PySide6.QtWidgets import QApplication
 
@@ -99,7 +198,8 @@ def render_text_mask(text: str, pixel_height: int = 10) -> np.ndarray:
     except ImportError:
         qt_active = False
 
-    cache_key = (text, pixel_height, qt_active)
+    bundled_family = _get_bundled_font_family() if qt_active else None
+    cache_key = (text, pixel_height, qt_active, bundled_family or "")
     cached = _MASK_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -107,31 +207,44 @@ def render_text_mask(text: str, pixel_height: int = 10) -> np.ndarray:
     if not qt_active:
         mask = _render_ascii_fallback(text, pixel_height)
     else:
-        font = QFont()
-        font.setPixelSize(max(6, pixel_height - 1))
-        font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
-        metrics = QFontMetrics(font)
-        text_width = max(1, metrics.horizontalAdvance(text) + 2)
+        use_bundled_pixel = bundled_family is not None and pixel_height >= 12
+        if use_bundled_pixel:
+            font = QFont(bundled_family)
+            font.setPixelSize(12)
+            font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
+            antialias = False
+            threshold = 127
+        else:
+            font = QFont()
+            font.setPixelSize(max(6, pixel_height - 1))
+            antialias = True
+            threshold = 96
 
-        image = QImage(text_width, pixel_height, QImage.Format.Format_Grayscale8)
+        metrics = QFontMetrics(font)
+        brect = metrics.boundingRect(text)
+        x_pad = max(0, -brect.left())
+        canvas_w = max(
+            1, max(metrics.horizontalAdvance(text), brect.right() + 1) + x_pad
+        )
+        baseline_y = metrics.ascent() + max(
+            0, (pixel_height - (metrics.ascent() + metrics.descent())) // 2
+        )
+
+        image = QImage(canvas_w, pixel_height, QImage.Format.Format_Grayscale8)
         image.fill(0)
 
         painter = QPainter(image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, antialias)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, antialias)
         painter.setFont(font)
         painter.setPen(QColor(255, 255, 255))
-        painter.drawText(
-            QRect(0, 0, text_width, pixel_height),
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            text,
-        )
+        painter.drawText(x_pad, baseline_y, text)
         painter.end()
 
         bpl = image.bytesPerLine()
         buf = bytes(image.constBits())
         arr = np.frombuffer(buf, dtype=np.uint8).reshape((pixel_height, bpl))
-        mask = arr[:, :text_width] > 127
+        mask = arr[:, :canvas_w] > threshold
 
     if len(_MASK_CACHE) >= 32:
         _MASK_CACHE.clear()
@@ -192,7 +305,7 @@ class NowPlayingEffect(Effect):
                     len(lut) - 1,
                     int((FRAME_HEIGHT - 1 - y) * (len(lut) - 1) / max(1, max_h - 1)),
                 )
-                frame[y, x, :] = (lut[lut_idx].astype(np.float32) * 0.28).astype(
+                frame[y, x, :] = (lut[lut_idx].astype(np.float32) * 0.18).astype(
                     np.uint8
                 )
 
@@ -209,7 +322,7 @@ class NowPlayingEffect(Effect):
         if not text:
             return 0.0
 
-        mask = render_text_mask(text, pixel_height=10)
+        mask = render_text_mask(text, pixel_height=12)
         text_w = mask.shape[1]
         if text_w == 0:
             return 0.0
@@ -220,7 +333,9 @@ class NowPlayingEffect(Effect):
             window[:, x0 : x0 + text_w] = mask
             next_offset = 0.0
         else:
-            loop_mask = render_text_mask(f"{text}   •   ", pixel_height=10)
+            loop_mask = render_text_mask(
+                f"{text}  {_SCROLL_SEPARATOR}  ", pixel_height=12
+            )
             loop_w = loop_mask.shape[1]
             start = int(offset) % loop_w
             indices = (np.arange(FRAME_WIDTH) + start) % loop_w
@@ -231,23 +346,17 @@ class NowPlayingEffect(Effect):
         if h <= 0:
             return next_offset
 
-        # Subtle drop shadow (1px down-right) for legibility over spectrum bars
-        for dy in range(h):
-            sy = y_top + dy + 1
-            if sy >= FRAME_HEIGHT:
-                break
-            shadow_cols = np.where(window[dy, : FRAME_WIDTH - 1])[0] + 1
-            if shadow_cols.size > 0:
-                frame[sy, shadow_cols, :] = (
-                    frame[sy, shadow_cols, :].astype(np.float32) * 0.2
-                ).astype(np.uint8)
-
-        rgb = np.array(color, dtype=np.uint8)
-        for dy in range(h):
-            py = y_top + dy
-            lit_cols = np.where(window[dy])[0]
-            if lit_cols.size > 0:
-                frame[py, lit_cols, :] = rgb
+        # 1px dark halo (3x3 dilation minus text) for legibility over spectrum bars
+        text_mask = np.zeros((FRAME_HEIGHT, FRAME_WIDTH), dtype=bool)
+        text_mask[y_top : y_top + h, :] = window[:h, :]
+        padded = np.pad(text_mask, 1, mode="constant", constant_values=False)
+        dilated = np.zeros_like(text_mask)
+        for dy in range(3):
+            for dx in range(3):
+                dilated |= padded[dy : dy + FRAME_HEIGHT, dx : dx + FRAME_WIDTH]
+        halo = dilated & ~text_mask
+        frame[halo] = (frame[halo].astype(np.float32) * 0.15).astype(np.uint8)
+        frame[text_mask] = np.array(color, dtype=np.uint8)
 
         return next_offset
 
@@ -294,7 +403,7 @@ class NowPlayingEffect(Effect):
         self._artist_offset = self._blit_text_line(
             frame,
             artist,
-            y_top=15,
+            y_top=17,
             color=artist_color,
             offset=self._artist_offset,
             dt=scroll_dt,
