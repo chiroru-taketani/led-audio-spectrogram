@@ -8,11 +8,14 @@ import pytest
 from led_spectrogram.effects import (
     COLORMAPS,
     EFFECT_REGISTRY,
+    BeatFireworksEffect,
+    BeatRipplesEffect,
     EffectContext,
     MirrorBarsEffect,
     NowPlayingEffect,
     OscilloscopeEffect,
     PeakBarsEffect,
+    SynthwaveHorizonEffect,
     WaterfallEffect,
 )
 from led_spectrogram.patterns import PATTERN_NAMES, generate_test_pattern
@@ -69,9 +72,13 @@ def test_colormap_switching_changes_rendered_colors() -> None:
             EffectContext(spectrum=spectrum, dt=1.0 / 30.0, colormap=cmap_name)
         )
 
-    assert not np.array_equal(frames["neon"], frames["fire"])
-    assert not np.array_equal(frames["fire"], frames["cyan_magenta"])
-    assert not np.array_equal(frames["neon"], frames["matrix"])
+    assert len(frames) == len(COLORMAPS)
+    names = list(frames.keys())
+    for i, name_a in enumerate(names):
+        for name_b in names[i + 1 :]:
+            assert not np.array_equal(frames[name_a], frames[name_b]), (
+                f"Colormaps {name_a!r} and {name_b!r} produced identical frames"
+            )
 
 
 def test_gain_scales_bar_height() -> None:
@@ -97,7 +104,16 @@ def test_test_patterns_output_valid_frames() -> None:
 
 @pytest.mark.parametrize(
     "effect_id",
-    ["peak_bars", "waterfall", "mirror_bars", "oscilloscope", "now_playing"],
+    [
+        "peak_bars",
+        "waterfall",
+        "mirror_bars",
+        "oscilloscope",
+        "now_playing",
+        "beat_ripples",
+        "synthwave_horizon",
+        "beat_fireworks",
+    ],
 )
 def test_all_registered_effects_render_and_reset(effect_id: str) -> None:
     effect = EFFECT_REGISTRY.create(effect_id)
@@ -369,3 +385,67 @@ def test_now_playing_dark_halo_dims_background_around_text() -> None:
     bg_lum = frame_bg[2:14, 28:36].sum(axis=-1)
     text_lum = frame_text[2:14, 28:36].sum(axis=-1)
     assert np.any((text_lum > 0) & (text_lum < bg_lum))
+
+
+@pytest.mark.parametrize(
+    ("effect_cls", "effect_id"),
+    [
+        (BeatRipplesEffect, "beat_ripples"),
+        (SynthwaveHorizonEffect, "synthwave_horizon"),
+        (BeatFireworksEffect, "beat_fireworks"),
+    ],
+)
+@pytest.mark.parametrize("num_bands", [32, 64])
+def test_reactive_art_effects_bands_silence_and_reset(
+    effect_cls: type,
+    effect_id: str,
+    num_bands: int,
+) -> None:
+    effect = EFFECT_REGISTRY.create(effect_id)
+    assert isinstance(effect, effect_cls)
+
+    silence = np.zeros(num_bands, dtype=np.float32)
+
+    # Initial silence must render all-off (0, 0, 0)
+    frame_init = effect.render(
+        EffectContext(spectrum=silence, dt=1.0 / 30.0, colormap="aurora")
+    )
+    assert frame_init.shape == (32, 64, 3)
+    assert frame_init.dtype == np.uint8
+    assert int(np.max(frame_init)) == 0
+
+    # Bass-heavy beat impact must light up the matrix
+    beat = np.zeros(num_bands, dtype=np.float32)
+    beat[: max(4, num_bands // 6)] = 0.95
+    beat[max(4, num_bands // 6) :] = 0.35
+    frame_t0 = effect.render(
+        EffectContext(spectrum=beat, dt=1.0 / 30.0, colormap="aurora")
+    )
+    assert frame_t0.shape == (32, 64, 3)
+    assert frame_t0.dtype == np.uint8
+    assert int(np.max(frame_t0)) > 0
+
+    # Animation / trail must progress over subsequent dt frames on silence
+    frame_t1 = effect.render(
+        EffectContext(spectrum=silence, dt=0.05, colormap="aurora")
+    )
+    assert not np.array_equal(frame_t0, frame_t1)
+
+    # Sustained silence must decay back to all-off (0, 0, 0)
+    frame_decayed = frame_t1
+    for _ in range(90):
+        frame_decayed = effect.render(
+            EffectContext(spectrum=silence, dt=1.0 / 30.0, colormap="aurora")
+        )
+    assert int(np.max(frame_decayed)) == 0
+
+    # Fire again, then reset() must immediately return to all-off on silence
+    frame_active = effect.render(
+        EffectContext(spectrum=beat, dt=1.0 / 30.0, colormap="aurora")
+    )
+    assert int(np.max(frame_active)) > 0
+    effect.reset()
+    frame_reset = effect.render(
+        EffectContext(spectrum=silence, dt=1.0 / 30.0, colormap="aurora")
+    )
+    assert int(np.max(frame_reset)) == 0

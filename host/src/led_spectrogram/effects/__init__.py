@@ -17,10 +17,13 @@ from .colormaps import (
     interpolate_lut,
     sample_colormap,
 )
+from .beat_fireworks import BeatFireworksEffect
+from .beat_ripples import BeatRipplesEffect
 from .mirror_bars import MirrorBarsEffect
 from .now_playing import NowPlayingEffect
 from .oscilloscope import OscilloscopeEffect
 from .peak_bars import PeakBarsEffect
+from .synthwave_horizon import SynthwaveHorizonEffect
 from .waterfall import WaterfallEffect
 
 __all__ = [
@@ -30,6 +33,8 @@ __all__ = [
     "FRAME_HEIGHT",
     "FRAME_SHAPE",
     "FRAME_WIDTH",
+    "BeatFireworksEffect",
+    "BeatRipplesEffect",
     "Effect",
     "EffectContext",
     "EffectRegistry",
@@ -37,6 +42,7 @@ __all__ = [
     "NowPlayingEffect",
     "OscilloscopeEffect",
     "PeakBarsEffect",
+    "SynthwaveHorizonEffect",
     "WaterfallEffect",
     "get_colormap",
     "interpolate_lut",

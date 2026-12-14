@@ -152,8 +152,26 @@ def test_main_window_switches_all_registered_effects(qapp: QApplication) -> None
             "mirror_bars",
             "oscilloscope",
             "now_playing",
+            "beat_ripples",
+            "synthwave_horizon",
+            "beat_fireworks",
         ):
             assert expected in effect_ids
+
+        colormap_ids = [
+            window._colormap_combo.itemData(i)  # noqa: SLF001
+            for i in range(window._colormap_combo.count())  # noqa: SLF001
+        ]
+        for expected_cmap in (
+            "neon",
+            "fire",
+            "cyan_magenta",
+            "matrix",
+            "aurora",
+            "synthwave",
+            "sunset_gold",
+        ):
+            assert expected_cmap in colormap_ids
 
         for idx in range(window._effect_combo.count()):  # noqa: SLF001
             window._effect_combo.setCurrentIndex(idx)  # noqa: SLF001

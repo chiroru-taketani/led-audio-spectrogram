@@ -69,6 +69,41 @@ COLORMAPS: Final[dict[str, tuple[np.ndarray, tuple[int, int, int]]]] = {
         ),
         (235, 255, 235),
     ),
+    "aurora": (
+        interpolate_lut(
+            [
+                (0.00, (42, 24, 145)),
+                (0.24, (0, 190, 145)),
+                (0.52, (0, 235, 255)),
+                (0.78, (175, 70, 255)),
+                (1.00, (255, 248, 255)),
+            ]
+        ),
+        (255, 248, 255),
+    ),
+    "synthwave": (
+        interpolate_lut(
+            [
+                (0.00, (48, 12, 110)),
+                (0.35, (175, 20, 145)),
+                (0.62, (255, 40, 125)),
+                (0.84, (255, 125, 30)),
+                (1.00, (255, 225, 70)),
+            ]
+        ),
+        (255, 245, 200),
+    ),
+    "sunset_gold": (
+        interpolate_lut(
+            [
+                (0.00, (110, 15, 95)),
+                (0.35, (235, 55, 80)),
+                (0.70, (255, 165, 30)),
+                (1.00, (255, 245, 190)),
+            ]
+        ),
+        (255, 255, 240),
+    ),
 }
 
 COLORMAP_LABELS: Final[dict[str, str]] = {
@@ -76,6 +111,9 @@ COLORMAP_LABELS: Final[dict[str, str]] = {
     "fire": "Fire",
     "cyan_magenta": "Cyan-Magenta",
     "matrix": "Matrix Green",
+    "aurora": "Aurora",
+    "synthwave": "Synthwave",
+    "sunset_gold": "Sunset Gold",
 }
 
 
