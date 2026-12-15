@@ -28,6 +28,13 @@ DEFAULT_HOST: Final[str] = "led-spec.local"
 DEFAULT_PORT: Final[int] = 5005
 MAX_BRIGHTNESS: Final[int] = 128  # 50% safety cap (128 / 255)
 
+TELEMETRY_MAGIC: Final[bytes] = b"LT"
+TELEMETRY_VERSION: Final[int] = 1
+TELEMETRY_FLAG_AHT20_VALID: Final[int] = 0x01
+TELEMETRY_FORMAT: Final[str] = "<2sBBhhHHI"
+TELEMETRY_SIZE: Final[int] = struct.calcsize(TELEMETRY_FORMAT)  # 16 bytes
+TELEMETRY_INVALID_I16: Final[int] = -32768
+
 
 def clamp_brightness(brightness: int) -> int:
     """Clamp requested brightness to the safe hardware range [0, 128]."""
@@ -90,6 +97,84 @@ def _is_ipv4_literal(host: str) -> bool:
 
 
 @dataclass(frozen=True)
+class SensorTelemetry:
+    """Snapshot of onboard sensor readings sent back from ESP32 over UDP."""
+
+    temperature_c: float | None
+    humidity_pct: float | None
+    valid: bool
+    seq: int
+    uptime_ms: int
+    received_at: float
+
+
+def _quantize_centi_value(value: float | None) -> int:
+    if value is None:
+        return TELEMETRY_INVALID_I16
+    scaled = int(round(float(value) * 100.0))
+    return max(-32767, min(32767, scaled))
+
+
+def pack_telemetry_packet(
+    temperature_c: float | None,
+    humidity_pct: float | None,
+    *,
+    valid: bool = True,
+    seq: int = 0,
+    uptime_ms: int = 0,
+) -> bytes:
+    """Pack a 16-byte ESP32 -> host sensor telemetry packet."""
+    is_valid = bool(valid and temperature_c is not None and humidity_pct is not None)
+    flags = TELEMETRY_FLAG_AHT20_VALID if is_valid else 0
+    temp_centi = _quantize_centi_value(temperature_c) if is_valid else TELEMETRY_INVALID_I16
+    hum_centi = _quantize_centi_value(humidity_pct) if is_valid else TELEMETRY_INVALID_I16
+    return struct.pack(
+        TELEMETRY_FORMAT,
+        TELEMETRY_MAGIC,
+        TELEMETRY_VERSION,
+        flags,
+        temp_centi,
+        hum_centi,
+        int(seq) & 0xFFFF,
+        0,
+        int(uptime_ms) & 0xFFFFFFFF,
+    )
+
+
+def parse_telemetry_packet(
+    data: bytes,
+    *,
+    received_at: float | None = None,
+) -> SensorTelemetry | None:
+    """Parse a 16-byte ESP32 -> host telemetry packet; return None if invalid."""
+    if len(data) != TELEMETRY_SIZE:
+        return None
+    magic, version, flags, temp_centi, hum_centi, seq, _reserved, uptime_ms = struct.unpack(
+        TELEMETRY_FORMAT, data
+    )
+    if magic != TELEMETRY_MAGIC or version != TELEMETRY_VERSION:
+        return None
+
+    has_aht20 = bool(flags & TELEMETRY_FLAG_AHT20_VALID)
+    valid = (
+        has_aht20
+        and temp_centi != TELEMETRY_INVALID_I16
+        and hum_centi != TELEMETRY_INVALID_I16
+    )
+    temperature_c = (temp_centi / 100.0) if valid else None
+    humidity_pct = (hum_centi / 100.0) if valid else None
+    ts = time.monotonic() if received_at is None else float(received_at)
+    return SensorTelemetry(
+        temperature_c=temperature_c,
+        humidity_pct=humidity_pct,
+        valid=valid,
+        seq=seq,
+        uptime_ms=uptime_ms,
+        received_at=ts,
+    )
+
+
+@dataclass(frozen=True)
 class TransportStatus:
     """Snapshot of UDP transport connection and transmission state."""
 
@@ -132,6 +217,8 @@ class UdpFrameTransport:
         self._frames_sent: int = 0
         self._last_error: str | None = None
         self._closed: bool = False
+        self._has_sent: bool = False
+        self._latest_telemetry: SensorTelemetry | None = None
 
     @property
     def host(self) -> str:
@@ -317,8 +404,50 @@ class UdpFrameTransport:
 
             self._frame_id = (self._frame_id + 1) & 0xFFFF
             self._frames_sent += 1
+            self._has_sent = True
             self._last_error = None
+            self._drain_telemetry_locked()
             return True
+
+    def _drain_telemetry_locked(self) -> None:
+        sock = self._socket
+        if self._closed or sock is None or not self._has_sent:
+            return
+        prev_timeout = sock.gettimeout() if hasattr(sock, "gettimeout") else None
+        try:
+            sock.settimeout(0.0)
+            while True:
+                try:
+                    data, _addr = sock.recvfrom(64)
+                except (BlockingIOError, TimeoutError, OSError):
+                    break
+                parsed = parse_telemetry_packet(data)
+                if parsed is not None:
+                    self._latest_telemetry = parsed
+        finally:
+            try:
+                sock.settimeout(prev_timeout)
+            except OSError:
+                pass
+
+    def poll_telemetry(self, max_age_sec: float = 10.0) -> SensorTelemetry | None:
+        """Drain pending UDP telemetry packets and return the latest reading if fresh."""
+        with self._lock:
+            self._drain_telemetry_locked()
+            return self._get_fresh_telemetry_locked(max_age_sec)
+
+    def get_latest_telemetry(self, max_age_sec: float = 10.0) -> SensorTelemetry | None:
+        """Return the latest cached telemetry reading without polling the socket."""
+        with self._lock:
+            return self._get_fresh_telemetry_locked(max_age_sec)
+
+    def _get_fresh_telemetry_locked(self, max_age_sec: float) -> SensorTelemetry | None:
+        latest = self._latest_telemetry
+        if latest is None:
+            return None
+        if max_age_sec > 0.0 and (time.monotonic() - latest.received_at) > max_age_sec:
+            return None
+        return latest
 
     def close(self) -> None:
         with self._lock:

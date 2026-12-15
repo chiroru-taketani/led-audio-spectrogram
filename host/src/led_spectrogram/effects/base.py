@@ -29,6 +29,8 @@ class EffectContext:
     media_artist: str = ""
     media_playing: bool = False
     scroll_speed: float = 18.0
+    temperature_c: float | None = None
+    humidity_pct: float | None = None
 
 
 class Effect(ABC):

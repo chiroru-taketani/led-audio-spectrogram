@@ -11,6 +11,7 @@ from led_spectrogram.effects import (
     BeatFireworksEffect,
     BeatRipplesEffect,
     EffectContext,
+    EnvMonitorEffect,
     MirrorBarsEffect,
     NowPlayingEffect,
     OscilloscopeEffect,
@@ -113,6 +114,7 @@ def test_test_patterns_output_valid_frames() -> None:
         "beat_ripples",
         "synthwave_horizon",
         "beat_fireworks",
+        "env_monitor",
     ],
 )
 def test_all_registered_effects_render_and_reset(effect_id: str) -> None:
@@ -449,3 +451,56 @@ def test_reactive_art_effects_bands_silence_and_reset(
         EffectContext(spectrum=silence, dt=1.0 / 30.0, colormap="aurora")
     )
     assert int(np.max(frame_reset)) == 0
+
+
+def test_env_monitor_renders_clock_and_aht20_telemetry() -> None:
+    from datetime import datetime
+
+    fixed_now = datetime(2026, 12, 15, 21, 34, 56)
+    effect = EnvMonitorEffect(clock=lambda: fixed_now)
+    silence = np.zeros(32, dtype=np.float32)
+
+    frame_with_sensor = effect.render(
+        EffectContext(
+            spectrum=silence,
+            colormap="aurora",
+            temperature_c=24.6,
+            humidity_pct=52.0,
+        )
+    )
+    assert frame_with_sensor.shape == (32, 64, 3)
+    assert frame_with_sensor.dtype == np.uint8
+    assert int(np.max(frame_with_sensor[2:13, :, :])) > 0
+    assert int(np.max(frame_with_sensor[19:26, :, :])) > 0
+
+    frame_no_sensor = effect.render(
+        EffectContext(
+            spectrum=silence,
+            colormap="aurora",
+            temperature_c=None,
+            humidity_pct=None,
+        )
+    )
+    assert int(np.max(frame_no_sensor[19:26, :, :])) > 0
+    assert not np.array_equal(frame_with_sensor, frame_no_sensor)
+
+    frame_fire = effect.render(
+        EffectContext(
+            spectrum=silence,
+            colormap="fire",
+            temperature_c=24.6,
+            humidity_pct=52.0,
+        )
+    )
+    assert not np.array_equal(frame_with_sensor, frame_fire)
+
+    loud = np.full(32, 0.85, dtype=np.float32)
+    frame_music = effect.render(
+        EffectContext(
+            spectrum=loud,
+            colormap="aurora",
+            temperature_c=24.6,
+            humidity_pct=52.0,
+        )
+    )
+    assert int(np.sum(frame_music)) > int(np.sum(frame_with_sensor))

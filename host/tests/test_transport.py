@@ -19,9 +19,12 @@ from led_spectrogram.transport import (
     PACKET_SIZE,
     PAYLOAD_SIZE,
     PROTOCOL_VERSION,
+    TELEMETRY_SIZE,
     UdpFrameTransport,
     clamp_brightness,
     pack_frame_chunks,
+    pack_telemetry_packet,
+    parse_telemetry_packet,
     rgb888_to_rgb565,
 )
 
@@ -201,3 +204,60 @@ def test_cli_test_pattern_loopback(udp_loopback: tuple[object, int]) -> None:
     assert 0 <= chunk_idx <= 3
     assert brightness == MAX_BRIGHTNESS
     assert flags == 0
+
+
+def test_telemetry_pack_and_parse_roundtrip_and_invalid_cases() -> None:
+    pkt = pack_telemetry_packet(24.35, 51.2, valid=True, seq=42, uptime_ms=123456)
+    assert len(pkt) == TELEMETRY_SIZE
+    parsed = parse_telemetry_packet(pkt, received_at=100.0)
+    assert parsed is not None
+    assert parsed.valid is True
+    assert parsed.temperature_c == pytest.approx(24.35, abs=0.01)
+    assert parsed.humidity_pct == pytest.approx(51.2, abs=0.01)
+    assert parsed.seq == 42
+    assert parsed.uptime_ms == 123456
+    assert parsed.received_at == 100.0
+
+    # Negative temperature round-trip
+    pkt_neg = pack_telemetry_packet(-5.25, 80.0, valid=True, seq=7, uptime_ms=99)
+    parsed_neg = parse_telemetry_packet(pkt_neg)
+    assert parsed_neg is not None
+    assert parsed_neg.valid is True
+    assert parsed_neg.temperature_c == pytest.approx(-5.25, abs=0.01)
+
+    # Invalid flag returns valid=False with None readings
+    pkt_invalid = pack_telemetry_packet(None, None, valid=False, seq=8, uptime_ms=100)
+    parsed_invalid = parse_telemetry_packet(pkt_invalid)
+    assert parsed_invalid is not None
+    assert parsed_invalid.valid is False
+    assert parsed_invalid.temperature_c is None
+    assert parsed_invalid.humidity_pct is None
+
+    # Wrong size / magic rejected
+    assert parse_telemetry_packet(b"LT\x01") is None
+    assert parse_telemetry_packet(b"XX" + pkt[2:]) is None
+
+
+def test_transport_receives_telemetry_on_same_udp_socket(
+    udp_loopback: tuple[object, int],
+) -> None:
+    recv_sock, port = udp_loopback
+    frame = np.zeros((MATRIX_HEIGHT, MATRIX_WIDTH, 3), dtype=np.uint8)
+
+    with UdpFrameTransport(host="127.0.0.1", port=port) as tx:
+        assert tx.send_frame(frame, brightness=64) is True
+        sender_addr = None
+        for _ in range(NUM_CHUNKS):
+            _, sender_addr = recv_sock.recvfrom(2048)  # type: ignore[attr-defined]
+        assert sender_addr is not None
+
+        # Simulate ESP32 echoing telemetry back to the host's source IP/port
+        telemetry_pkt = pack_telemetry_packet(23.8, 48.5, valid=True, seq=3, uptime_ms=5000)
+        recv_sock.sendto(telemetry_pkt, sender_addr)  # type: ignore[attr-defined]
+
+        reading = tx.poll_telemetry(max_age_sec=5.0)
+        assert reading is not None
+        assert reading.valid is True
+        assert reading.temperature_c == pytest.approx(23.8, abs=0.01)
+        assert reading.humidity_pct == pytest.approx(48.5, abs=0.01)
+        assert reading.seq == 3

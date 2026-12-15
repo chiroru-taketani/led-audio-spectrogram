@@ -155,6 +155,7 @@ def test_main_window_switches_all_registered_effects(qapp: QApplication) -> None
             "beat_ripples",
             "synthwave_horizon",
             "beat_fireworks",
+            "env_monitor",
         ):
             assert expected in effect_ids
 
@@ -329,5 +330,44 @@ def test_main_window_test_udp_connection(
         assert "127.0.0.1" in msg
         packets = [recv_sock.recvfrom(2048)[0] for _ in range(NUM_CHUNKS)]  # type: ignore[attr-defined]
         assert len(packets) == NUM_CHUNKS
+    finally:
+        window.close()
+
+
+def test_main_window_displays_aht20_telemetry_and_feeds_env_monitor(
+    qapp: QApplication,
+    udp_loopback: tuple[object, int],
+) -> None:
+    from led_spectrogram.transport import pack_telemetry_packet
+
+    del qapp
+    recv_sock, port = udp_loopback
+    transport = UdpFrameTransport(host="127.0.0.1", port=port, async_resolve=False)
+    window = MainWindow(
+        transport=transport,
+        auto_start_timer=False,
+        persist_settings=False,
+        enable_tray=False,
+    )
+    try:
+        idx = window._effect_combo.findData("env_monitor")  # noqa: SLF001
+        assert idx >= 0
+        window._effect_combo.setCurrentIndex(idx)  # noqa: SLF001
+        assert "AHT20" in window._env_sensor_label.text()  # noqa: SLF001
+
+        window._udp_enabled_chk.setChecked(True)  # noqa: SLF001
+        window.step_frame()
+        sender_addr = None
+        for _ in range(NUM_CHUNKS):
+            _, sender_addr = recv_sock.recvfrom(2048)  # type: ignore[attr-defined]
+        assert sender_addr is not None
+
+        pkt = pack_telemetry_packet(25.4, 49.0, valid=True, seq=1, uptime_ms=1000)
+        recv_sock.sendto(pkt, sender_addr)  # type: ignore[attr-defined]
+
+        frame = window.step_frame()
+        assert frame.shape == (32, 64, 3)
+        assert "25.4" in window._env_sensor_label.text()  # noqa: SLF001
+        assert "49" in window._env_sensor_label.text()  # noqa: SLF001
     finally:
         window.close()

@@ -19,6 +19,7 @@ from .colormaps import (
 )
 from .beat_fireworks import BeatFireworksEffect
 from .beat_ripples import BeatRipplesEffect
+from .env_monitor import EnvMonitorEffect
 from .mirror_bars import MirrorBarsEffect
 from .now_playing import NowPlayingEffect
 from .oscilloscope import OscilloscopeEffect
@@ -38,6 +39,7 @@ __all__ = [
     "Effect",
     "EffectContext",
     "EffectRegistry",
+    "EnvMonitorEffect",
     "MirrorBarsEffect",
     "NowPlayingEffect",
     "OscilloscopeEffect",

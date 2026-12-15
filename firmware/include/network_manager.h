@@ -106,7 +106,32 @@ public:
             return UdpReadStatus::kInvalidSize;
         }
 
+        last_remote_ip_ = udp_.remoteIP();
+        last_remote_port_ = udp_.remotePort();
         return UdpReadStatus::kReceived;
+    }
+
+    IPAddress LastRemoteIp() const {
+        return last_remote_ip_;
+    }
+
+    uint16_t LastRemotePort() const {
+        return last_remote_port_;
+    }
+
+    bool SendPacket(const IPAddress& ip, uint16_t port, const uint8_t* data, size_t len) {
+        if (!IsUdpReady() || data == nullptr || len == 0 || port == 0) {
+            return false;
+        }
+        if (udp_.beginPacket(ip, port) == 0) {
+            return false;
+        }
+        const size_t written = udp_.write(data, len);
+        if (written != len) {
+            udp_.endPacket();
+            return false;
+        }
+        return udp_.endPacket() == 1;
     }
 
 private:
@@ -158,6 +183,8 @@ private:
     bool mdns_started_ = false;
     bool udp_started_ = false;
     uint32_t last_reconnect_attempt_ms_ = 0;
+    IPAddress last_remote_ip_;
+    uint16_t last_remote_port_ = 0;
 };
 
 }  // namespace firmware

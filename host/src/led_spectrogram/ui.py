@@ -437,6 +437,9 @@ class MainWindow(QMainWindow):
         self._udp_status_label.setWordWrap(True)
         self._add_form_row(udp_form, "lbl_connection", self._udp_status_label)
 
+        self._env_sensor_label = QLabel(self._udp_group)
+        self._add_form_row(udp_form, "lbl_env_sensor", self._env_sensor_label)
+
         test_row = QHBoxLayout()
         self._test_pattern_chk = QCheckBox(self._udp_group)
         self._pattern_combo = QComboBox(self._udp_group)
@@ -731,6 +734,8 @@ class MainWindow(QMainWindow):
         self._test_conn_btn.setText(tr(lang, "btn_test_conn"))
         self._test_conn_btn.setToolTip(tr(lang, "test_conn_tip"))
         self._test_pattern_chk.setText(tr(lang, "chk_test_pattern"))
+        self._env_sensor_label.setToolTip(tr(lang, "env_sensor_tip"))
+        self._update_env_sensor_label(self._poll_sensor_telemetry())
 
         if not self._udp_enabled_chk.isChecked():
             self._udp_status_label.setText(tr(lang, "udp_idle"))
@@ -951,6 +956,26 @@ class MainWindow(QMainWindow):
         self._force_quit = True
         self.close()
 
+    def _poll_sensor_telemetry(self) -> tuple[float | None, float | None]:
+        poll_fn = getattr(self._transport, "poll_telemetry", None)
+        if not callable(poll_fn):
+            return (None, None)
+        telemetry = poll_fn()
+        if telemetry is None or not getattr(telemetry, "valid", False):
+            return (None, None)
+        return (telemetry.temperature_c, telemetry.humidity_pct)
+
+    def _update_env_sensor_label(
+        self, reading: tuple[float | None, float | None]
+    ) -> None:
+        temp_c, hum_pct = reading
+        if temp_c is not None and hum_pct is not None:
+            self._env_sensor_label.setText(
+                tr(self._language, "env_sensor_value", temp=temp_c, hum=hum_pct)
+            )
+        else:
+            self._env_sensor_label.setText(tr(self._language, "env_sensor_waiting"))
+
     def _update_media_label(self, track: MediaTrack) -> None:
         if track.has_info:
             if track.title and track.artist:
@@ -972,6 +997,8 @@ class MainWindow(QMainWindow):
 
         track = self._media_poller.get_track()
         self._update_media_label(track)
+        temp_c, hum_pct = self._poll_sensor_telemetry()
+        self._update_env_sensor_label((temp_c, hum_pct))
         track_key = (track.title.strip(), track.artist.strip())
         if track_key != self._last_seen_track_key:
             self._last_seen_track_key = track_key
@@ -1006,6 +1033,8 @@ class MainWindow(QMainWindow):
                 media_artist=track.artist,
                 media_playing=track.is_playing,
                 scroll_speed=float(self._scroll_speed_slider.value()),
+                temperature_c=temp_c,
+                humidity_pct=hum_pct,
             )
             active_effect = (
                 self._overlay_np_effect

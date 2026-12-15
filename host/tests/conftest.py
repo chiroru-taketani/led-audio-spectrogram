@@ -90,13 +90,16 @@ class _InProcessUdpSocket:
             self._addr = self._router.bind("127.0.0.1", 0)
         return self._addr
 
+    def gettimeout(self) -> float | None:
+        return self._timeout
+
     def settimeout(self, timeout: float | None) -> None:
         self._timeout = timeout
 
     def sendto(self, data: bytes, address: tuple[str, int]) -> int:
         if self._closed:
             raise OSError(errno.EBADF, "Bad file descriptor")
-        src = self._addr or ("127.0.0.1", 0)
+        src = self._addr or self.getsockname()
         return self._router.sendto(data, address, src)
 
     def recvfrom(self, bufsize: int) -> tuple[bytes, tuple[str, int]]:

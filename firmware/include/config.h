@@ -56,6 +56,21 @@ constexpr uint8_t kDefaultBrightness = 64;
 // 無信号タイムアウト（最後の有効パケット受信から3秒で自動消灯）
 constexpr uint32_t kSignalTimeoutMs = 3000;
 
+// AHT20 温湿度センサー設定（I2C アドレス 0x38、2秒周期ポーリング）
+constexpr uint8_t kAht20I2cAddr = 0x38;
+constexpr uint32_t kAht20PollIntervalMs = 2000;
+// LEDパネル・基板の自己発熱に応じた温度オフセット補正値（℃、実測に合わせて調整可能）
+constexpr float kAht20TempOffsetC = 0.0f;
+
+// センサーテレメトリ返送プロトコル設定（docs/udp_protocol.md §4 と一致させる）
+constexpr uint8_t kTelemetryMagic0 = 'L';
+constexpr uint8_t kTelemetryMagic1 = 'T';
+constexpr uint8_t kTelemetryVersion = 1;
+constexpr uint8_t kTelemetryFlagAht20Valid = 0x01;
+constexpr size_t kTelemetryPacketSize = 16;
+constexpr uint32_t kTelemetryIntervalMs = 2000;
+constexpr int16_t kTelemetryInvalidI16 = -32768;
+
 inline uint8_t ClampBrightness(uint8_t requested) {
     return (requested > kMaxSafeBrightness) ? kMaxSafeBrightness : requested;
 }
