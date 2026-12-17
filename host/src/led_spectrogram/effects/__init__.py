@@ -25,6 +25,7 @@ from .now_playing import NowPlayingEffect
 from .oscilloscope import OscilloscopeEffect
 from .peak_bars import PeakBarsEffect
 from .synthwave_horizon import SynthwaveHorizonEffect
+from .transition import EffectTransition
 from .waterfall import WaterfallEffect
 
 __all__ = [
@@ -39,6 +40,7 @@ __all__ = [
     "Effect",
     "EffectContext",
     "EffectRegistry",
+    "EffectTransition",
     "EnvMonitorEffect",
     "MirrorBarsEffect",
     "NowPlayingEffect",

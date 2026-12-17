@@ -34,6 +34,7 @@ from .effects import (
     EFFECT_REGISTRY,
     Effect,
     EffectContext,
+    EffectTransition,
     EnvMonitorEffect,
     NowPlayingEffect,
 )
@@ -163,6 +164,7 @@ class MainWindow(QMainWindow):
         enable_tray: bool | None = None,
         auto_start_timer: bool = True,
         fps: int = 30,
+        transition_fade_sec: float = 0.25,
     ) -> None:
         super().__init__()
         self.setWindowTitle("LED Audio Spectrogram (64x32 RGB Matrix)")
@@ -202,6 +204,10 @@ class MainWindow(QMainWindow):
         self._effect: Effect = EFFECT_REGISTRY.create("peak_bars")
         self._overlay_np_effect = NowPlayingEffect(initial_pause=0.8)
         self._overlay_env_effect = EnvMonitorEffect()
+        self._transition = EffectTransition(
+            fade_out_sec=transition_fade_sec,
+            fade_in_sec=transition_fade_sec,
+        )
         self._media_poller = media_poller or MediaPoller()
         self._last_media_display = ""
         self._last_seen_track_key: tuple[str, str] | None = None
@@ -260,6 +266,14 @@ class MainWindow(QMainWindow):
     @property
     def is_auto_env_active(self) -> bool:
         return self._showing_idle_env
+
+    @property
+    def effect_transition(self) -> EffectTransition:
+        return self._transition
+
+    @property
+    def is_transitioning(self) -> bool:
+        return self._transition.is_transitioning
 
     def _add_form_row(
         self,
@@ -1034,6 +1048,7 @@ class MainWindow(QMainWindow):
 
         if self._test_pattern_chk.isChecked():
             self._showing_idle_env = False
+            self._transition.reset()
             pattern_id = str(self._pattern_combo.currentData() or "color_bars")
             frame = generate_test_pattern(pattern_id, elapsed_sec=elapsed)
         else:
@@ -1093,7 +1108,7 @@ class MainWindow(QMainWindow):
                     self._effect.reset()
                     self._showing_idle_env = False
                 active_effect = self._effect
-            frame = active_effect.render(ctx)
+            frame = self._transition.render(active_effect, ctx)
 
         self._preview.set_frame(frame)
 

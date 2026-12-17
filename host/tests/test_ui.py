@@ -412,8 +412,11 @@ def test_main_window_auto_switches_to_env_monitor_on_silence(qapp: QApplication)
         for _ in range(30):
             window.step_frame()
         window._last_audio_active_time -= 1.0  # noqa: SLF001
-        frame_idle = window.step_frame()
+        for _ in range(8):
+            window._last_tick_time -= 0.1  # noqa: SLF001
+            frame_idle = window.step_frame()
         assert window.is_auto_env_active is True
+        assert window.is_transitioning is False
         assert window._effect_combo.currentData() == "peak_bars"  # noqa: SLF001
         assert int(np.max(frame_idle[2:13, :, :])) > 0  # Env Monitor clock lit
 
@@ -430,5 +433,89 @@ def test_main_window_auto_switches_to_env_monitor_on_silence(qapp: QApplication)
         window._last_audio_active_time -= 1.0  # noqa: SLF001
         window.step_frame()
         assert window.is_auto_env_active is False
+    finally:
+        window.close()
+
+
+def test_main_window_fade_transition_on_manual_and_silence_switch(
+    qapp: QApplication,
+) -> None:
+    del qapp
+
+    class _FakeAudioCapture:
+        def __init__(self) -> None:
+            self.is_running = True
+            self.samples = np.zeros(2048, dtype=np.float32)
+
+        def read_latest(self, num_samples: int) -> np.ndarray:
+            return self.samples[:num_samples]
+
+        def stop(self) -> None:
+            self.is_running = False
+
+    fake_audio = _FakeAudioCapture()
+    window = MainWindow(
+        audio_capture=fake_audio,  # type: ignore[arg-type]
+        auto_start_timer=False,
+        persist_settings=False,
+        enable_tray=False,
+        transition_fade_sec=0.20,
+    )
+    try:
+        t = np.linspace(0.0, 20.0 * np.pi, 2048, dtype=np.float32)
+        fake_audio.samples = (0.5 * np.sin(t)).astype(np.float32)
+
+        # Manual switch: peak_bars -> env_monitor
+        peak_idx = window._effect_combo.findData("peak_bars")  # noqa: SLF001
+        env_idx = window._effect_combo.findData("env_monitor")  # noqa: SLF001
+        window._effect_combo.setCurrentIndex(peak_idx)  # noqa: SLF001
+        first_frame = window.step_frame()
+        assert int(np.max(first_frame)) > 0
+        assert window.is_transitioning is False
+
+        window._effect_combo.setCurrentIndex(env_idx)  # noqa: SLF001
+        saw_fade_out = False
+        saw_black_dip = False
+        saw_fade_in = False
+        for _ in range(10):
+            window._last_tick_time -= 0.05  # noqa: SLF001
+            f = window.step_frame()
+            phase = window.effect_transition.phase
+            if phase == "fade_out":
+                saw_fade_out = True
+            elif phase == "fade_in" and int(np.max(f)) == 0:
+                saw_black_dip = True
+            elif phase == "fade_in" and int(np.max(f)) > 0:
+                saw_fade_in = True
+        assert saw_fade_out and saw_black_dip and saw_fade_in
+        assert window.is_transitioning is False
+        assert window.effect_transition.active_effect_id == "env_monitor"
+
+        # Silence auto-switch: synthwave_horizon -> env_monitor
+        synth_idx = window._effect_combo.findData("synthwave_horizon")  # noqa: SLF001
+        window._effect_combo.setCurrentIndex(synth_idx)  # noqa: SLF001
+        for _ in range(10):
+            window._last_tick_time -= 0.05  # noqa: SLF001
+            window.step_frame()
+        assert window.is_transitioning is False
+        assert window.effect_transition.active_effect_id == "synthwave_horizon"
+
+        window._idle_env_delay_sec = 0.05  # noqa: SLF001
+        fake_audio.samples = np.zeros(2048, dtype=np.float32)
+        for _ in range(30):
+            window.step_frame()
+        window._last_audio_active_time -= 1.0  # noqa: SLF001
+
+        phases: list[str] = []
+        frames: list[np.ndarray] = []
+        for _ in range(10):
+            window._last_tick_time -= 0.05  # noqa: SLF001
+            frames.append(window.step_frame())
+            phases.append(window.effect_transition.phase)
+        assert "fade_out" in phases
+        assert any(int(np.max(fr)) == 0 for fr in frames)
+        assert window.is_auto_env_active is True
+        assert window.is_transitioning is False
+        assert window.effect_transition.active_effect_id == "env_monitor"
     finally:
         window.close()
