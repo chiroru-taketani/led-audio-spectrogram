@@ -371,3 +371,64 @@ def test_main_window_displays_aht20_telemetry_and_feeds_env_monitor(
         assert "49" in window._env_sensor_label.text()  # noqa: SLF001
     finally:
         window.close()
+
+
+def test_main_window_auto_switches_to_env_monitor_on_silence(qapp: QApplication) -> None:
+    del qapp
+
+    class _FakeAudioCapture:
+        def __init__(self) -> None:
+            self.is_running = True
+            self.samples = np.zeros(2048, dtype=np.float32)
+
+        def read_latest(self, num_samples: int) -> np.ndarray:
+            return self.samples[:num_samples]
+
+        def stop(self) -> None:
+            self.is_running = False
+
+    fake_audio = _FakeAudioCapture()
+    window = MainWindow(
+        audio_capture=fake_audio,  # type: ignore[arg-type]
+        auto_start_timer=False,
+        persist_settings=False,
+        enable_tray=False,
+    )
+    try:
+        peak_idx = window._effect_combo.findData("peak_bars")  # noqa: SLF001
+        assert peak_idx >= 0
+        window._effect_combo.setCurrentIndex(peak_idx)  # noqa: SLF001
+        window._idle_env_delay_sec = 0.05  # noqa: SLF001
+
+        # 1. With audio signal -> active effect is peak_bars (not auto Env Monitor)
+        t = np.linspace(0.0, 20.0 * np.pi, 2048, dtype=np.float32)
+        fake_audio.samples = (0.5 * np.sin(t)).astype(np.float32)
+        frame_music = window.step_frame()
+        assert window.is_auto_env_active is False
+        assert int(np.max(frame_music)) > 0
+
+        # 2. Switch to silence; let analyzer smoothing settle, then after idle delay -> Env Monitor
+        fake_audio.samples = np.zeros(2048, dtype=np.float32)
+        for _ in range(30):
+            window.step_frame()
+        window._last_audio_active_time -= 1.0  # noqa: SLF001
+        frame_idle = window.step_frame()
+        assert window.is_auto_env_active is True
+        assert window._effect_combo.currentData() == "peak_bars"  # noqa: SLF001
+        assert int(np.max(frame_idle[2:13, :, :])) > 0  # Env Monitor clock lit
+
+        # 3. Audio resumes -> immediately returns from Env Monitor
+        fake_audio.samples = (0.5 * np.sin(t)).astype(np.float32)
+        window.step_frame()
+        assert window.is_auto_env_active is False
+
+        # 4. Disabling the checkbox suppresses auto-switch even on silence
+        window._auto_env_chk.setChecked(False)  # noqa: SLF001
+        fake_audio.samples = np.zeros(2048, dtype=np.float32)
+        for _ in range(30):
+            window.step_frame()
+        window._last_audio_active_time -= 1.0  # noqa: SLF001
+        window.step_frame()
+        assert window.is_auto_env_active is False
+    finally:
+        window.close()

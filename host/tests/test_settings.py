@@ -28,6 +28,8 @@ def test_settings_roundtrip_and_clamping(tmp_path: Path) -> None:
         auto_show_now_playing=True,
         now_playing_duration_sec=8.0,
         now_playing_scroll_speed=24.0,
+        auto_env_on_silence=False,
+        idle_env_delay_sec=99.0,  # must clamp to 30.0
     )
     save_settings(original, cfg_path)
     loaded = load_settings(cfg_path)
@@ -44,6 +46,8 @@ def test_settings_roundtrip_and_clamping(tmp_path: Path) -> None:
     assert loaded.auto_start is True
     assert loaded.minimize_to_tray is False
     assert loaded.now_playing_scroll_speed == 24.0
+    assert loaded.auto_env_on_silence is False
+    assert loaded.idle_env_delay_sec == 30.0
 
 
 def test_load_settings_missing_or_corrupt_falls_back(tmp_path: Path) -> None:

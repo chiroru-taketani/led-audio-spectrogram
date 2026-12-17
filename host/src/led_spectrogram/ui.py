@@ -34,6 +34,7 @@ from .effects import (
     EFFECT_REGISTRY,
     Effect,
     EffectContext,
+    EnvMonitorEffect,
     NowPlayingEffect,
 )
 from .fft import SpectrumAnalyzer
@@ -200,12 +201,18 @@ class MainWindow(QMainWindow):
         self._devices: list[AudioDeviceInfo] = []
         self._effect: Effect = EFFECT_REGISTRY.create("peak_bars")
         self._overlay_np_effect = NowPlayingEffect(initial_pause=0.8)
+        self._overlay_env_effect = EnvMonitorEffect()
         self._media_poller = media_poller or MediaPoller()
         self._last_media_display = ""
         self._last_seen_track_key: tuple[str, str] | None = None
         self._auto_np_until = 0.0
         self._start_time = time.monotonic()
         self._last_tick_time = self._start_time
+        self._idle_env_delay_sec: float = float(self._settings.idle_env_delay_sec)
+        self._last_audio_active_time: float = (
+            self._start_time - self._idle_env_delay_sec
+        )
+        self._showing_idle_env: bool = False
         self._fps = max(10, min(60, int(fps)))
         self._force_quit = False
         self._tray_icon: QSystemTrayIcon | None = None
@@ -250,6 +257,10 @@ class MainWindow(QMainWindow):
     def gain(self) -> float:
         return self._gain_slider.value() / 100.0
 
+    @property
+    def is_auto_env_active(self) -> bool:
+        return self._showing_idle_env
+
     def _add_form_row(
         self,
         form: QFormLayout,
@@ -287,6 +298,11 @@ class MainWindow(QMainWindow):
         self._auto_show_np_chk.setChecked(True)
         self._auto_show_np_chk.toggled.connect(self._on_setting_widget_changed)
         quick_bar.addWidget(self._auto_show_np_chk)
+
+        self._auto_env_chk = QCheckBox(self)
+        self._auto_env_chk.setChecked(True)
+        self._auto_env_chk.toggled.connect(self._on_setting_widget_changed)
+        quick_bar.addWidget(self._auto_env_chk)
 
         self._tray_chk = QCheckBox(self)
         self._tray_chk.setChecked(True)
@@ -696,6 +712,8 @@ class MainWindow(QMainWindow):
         self._auto_start_chk.setToolTip(tr(lang, "auto_start_tip"))
         self._auto_show_np_chk.setText(tr(lang, "auto_show_track"))
         self._auto_show_np_chk.setToolTip(tr(lang, "auto_show_track_tip"))
+        self._auto_env_chk.setText(tr(lang, "auto_env_on_silence"))
+        self._auto_env_chk.setToolTip(tr(lang, "auto_env_on_silence_tip"))
         self._tray_chk.setText(tr(lang, "tray_resident"))
         self._tray_chk.setToolTip(tr(lang, "tray_resident_tip"))
         self._setup_guide_btn.setText(tr(lang, "setup_guide_btn"))
@@ -816,6 +834,8 @@ class MainWindow(QMainWindow):
 
         self._auto_start_chk.setChecked(s.auto_start)
         self._auto_show_np_chk.setChecked(s.auto_show_now_playing)
+        self._auto_env_chk.setChecked(s.auto_env_on_silence)
+        self._idle_env_delay_sec = float(s.idle_env_delay_sec)
         self._tray_chk.setChecked(s.minimize_to_tray)
         self._udp_enabled_chk.setChecked(s.udp_enabled)
 
@@ -850,6 +870,8 @@ class MainWindow(QMainWindow):
             auto_show_now_playing=bool(self._auto_show_np_chk.isChecked()),
             now_playing_duration_sec=float(self._np_duration_spin.value()),
             now_playing_scroll_speed=float(self._scroll_speed_slider.value()),
+            auto_env_on_silence=bool(self._auto_env_chk.isChecked()),
+            idle_env_delay_sec=float(self._idle_env_delay_sec),
         ).clamped()
         save_settings(self._settings, self._settings_path)
 
@@ -1011,6 +1033,7 @@ class MainWindow(QMainWindow):
                 self._overlay_np_effect.reset()
 
         if self._test_pattern_chk.isChecked():
+            self._showing_idle_env = False
             pattern_id = str(self._pattern_combo.currentData() or "color_bars")
             frame = generate_test_pattern(pattern_id, elapsed_sec=elapsed)
         else:
@@ -1020,6 +1043,22 @@ class MainWindow(QMainWindow):
             else:
                 samples = np.zeros(self._analyzer.fft_size, dtype=np.float32)
                 spectrum = self._analyzer.process(samples)
+
+            has_audio_signal = self._audio.is_running and (
+                (spectrum.size > 0 and float(np.max(spectrum)) * self.gain >= 0.03)
+                or (samples.size > 0 and float(np.max(np.abs(samples))) >= 0.002)
+            )
+            if has_audio_signal:
+                self._last_audio_active_time = now
+
+            if self._audio.is_running:
+                is_idle_silence = (
+                    now - self._last_audio_active_time
+                ) >= self._idle_env_delay_sec
+            else:
+                is_idle_silence = not (
+                    self._effect.effect_id == "now_playing" and track.is_playing
+                )
 
             cmap_id = str(self._colormap_combo.currentData() or "neon")
             ctx = EffectContext(
@@ -1036,11 +1075,24 @@ class MainWindow(QMainWindow):
                 temperature_c=temp_c,
                 humidity_pct=hum_pct,
             )
-            active_effect = (
-                self._overlay_np_effect
-                if (now < self._auto_np_until and self._effect.effect_id != "now_playing")
-                else self._effect
-            )
+            if (
+                now < self._auto_np_until
+                and self._effect.effect_id != "now_playing"
+            ):
+                self._showing_idle_env = False
+                active_effect = self._overlay_np_effect
+            elif (
+                self._auto_env_chk.isChecked()
+                and is_idle_silence
+                and self._effect.effect_id != "env_monitor"
+            ):
+                self._showing_idle_env = True
+                active_effect = self._overlay_env_effect
+            else:
+                if self._showing_idle_env:
+                    self._effect.reset()
+                    self._showing_idle_env = False
+                active_effect = self._effect
             frame = active_effect.render(ctx)
 
         self._preview.set_frame(frame)

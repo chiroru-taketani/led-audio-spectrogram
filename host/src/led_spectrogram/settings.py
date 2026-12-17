@@ -29,6 +29,8 @@ class AppSettings:
     auto_show_now_playing: bool = True
     now_playing_duration_sec: float = 6.0
     now_playing_scroll_speed: float = 18.0
+    auto_env_on_silence: bool = True
+    idle_env_delay_sec: float = 3.0
 
     def clamped(self) -> AppSettings:
         """Return a copy with all numeric/enum fields clamped to safe ranges."""
@@ -51,6 +53,10 @@ class AppSettings:
             ),
             now_playing_scroll_speed=max(
                 8.0, min(40.0, float(self.now_playing_scroll_speed))
+            ),
+            auto_env_on_silence=bool(self.auto_env_on_silence),
+            idle_env_delay_sec=max(
+                1.0, min(30.0, float(self.idle_env_delay_sec))
             ),
         )
 
@@ -103,6 +109,12 @@ def load_settings(path: Path | None = None) -> AppSettings:
             ),
             now_playing_scroll_speed=float(
                 raw.get("now_playing_scroll_speed", defaults.now_playing_scroll_speed)
+            ),
+            auto_env_on_silence=bool(
+                raw.get("auto_env_on_silence", defaults.auto_env_on_silence)
+            ),
+            idle_env_delay_sec=float(
+                raw.get("idle_env_delay_sec", defaults.idle_env_delay_sec)
             ),
         )
         return loaded.clamped()
