@@ -475,11 +475,11 @@ class EnvMonitorEffect(Effect):
         # Right column (x=33..62): Top row Temperature (y=5..13)
         temp_ok = ctx.temperature_c is not None and bool(np.isfinite(ctx.temperature_c))
         if temp_ok:
-            temp_text = f"{ctx.temperature_c:.1f}°C"
+            temp_text = f"{ctx.temperature_c:.1f}°"
             t_col = value_color
             t_palette = {"O": thermo_outline, "L": thermo_liquid}
         else:
-            temp_text = "--.-°C"
+            temp_text = "--.-°"
             t_col = muted_color
             t_palette = {
                 "O": _scale_rgb(thermo_outline, 0.38),
@@ -489,18 +489,10 @@ class EnvMonitorEffect(Effect):
         self._blit_icon(text_mask, color_layer, _THERMOMETER_ICON, 33, 5, t_palette)
 
         temp_w = self._measure_text(temp_text, _SMALL_GLYPHS_7H)
-        if temp_w <= 23:
-            self._draw_text(
-                text_mask, color_layer, temp_text, _SMALL_GLYPHS_7H, 39, 6, t_col
-            )
-        elif temp_w <= 25:
-            self._draw_text(
-                text_mask, color_layer, temp_text, _SMALL_GLYPHS_7H, 38, 6, t_col
-            )
-        else:
-            self._draw_text(
-                text_mask, color_layer, temp_text, _COMPACT_GLYPHS_7H, 39, 6, t_col
-            )
+        temp_glyphs = _SMALL_GLYPHS_7H if temp_w <= 22 else _COMPACT_GLYPHS_7H
+        self._draw_text(
+            text_mask, color_layer, temp_text, temp_glyphs, 40, 6, t_col
+        )
 
         # Middle separator at y=16 (x=33..61, 29px wide): second / 59 progress bar
         bar_x0 = 33
@@ -530,7 +522,7 @@ class EnvMonitorEffect(Effect):
 
         self._blit_icon(text_mask, color_layer, _DROP_ICON, 33, 19, h_palette)
         self._draw_text(
-            text_mask, color_layer, hum_text, _SMALL_GLYPHS_7H, 40, 19, h_col
+            text_mask, color_layer, hum_text, _SMALL_GLYPHS_7H, 40, 20, h_col
         )
 
         _draw_mask_with_halo(frame, text_mask, color_layer)
