@@ -470,9 +470,39 @@ def test_env_monitor_renders_clock_and_aht20_telemetry() -> None:
     )
     assert frame_with_sensor.shape == (32, 64, 3)
     assert frame_with_sensor.dtype == np.uint8
-    assert int(np.max(frame_with_sensor[2:13, :, :])) > 0
-    assert int(np.max(frame_with_sensor[19:26, :, :])) > 0
 
+    # Pure black outer border when silent
+    assert int(np.max(frame_with_sensor[0, :, :])) == 0
+    assert int(np.max(frame_with_sensor[31, :, :])) == 0
+    assert int(np.max(frame_with_sensor[:, 0, :])) == 0
+    assert int(np.max(frame_with_sensor[:, 63, :])) == 0
+
+    # Four-corner 3x3 L-brackets lit at (1,1), (60,1), (1,28), (60,28)
+    for cx, cy in ((1, 1), (62, 1), (1, 30), (62, 30)):
+        assert int(np.max(frame_with_sensor[cy, cx, :])) > 0
+
+    # Left clock (x=2..31, y=9..22), right temp (y=5..13), separator (y=16), humidity (y=19..26)
+    assert int(np.max(frame_with_sensor[9:23, 2:32, :])) > 0
+    assert int(np.max(frame_with_sensor[5:14, 33:63, :])) > 0
+    assert int(np.max(frame_with_sensor[16, 33:62, :])) > 0
+    assert int(np.max(frame_with_sensor[19:27, 33:62, :])) > 0
+
+    # Colon blinks by second parity (even brighter than odd)
+    odd_now = datetime(2026, 12, 15, 21, 34, 57)
+    odd_effect = EnvMonitorEffect(clock=lambda: odd_now)
+    frame_odd = odd_effect.render(
+        EffectContext(
+            spectrum=silence,
+            colormap="aurora",
+            temperature_c=24.6,
+            humidity_pct=52.0,
+        )
+    )
+    assert int(np.sum(frame_with_sensor[12:14, 16:18, :])) > int(
+        np.sum(frame_odd[12:14, 16:18, :])
+    )
+
+    # Sensor unavailable (None) fallback renders muted --.-°C and --%
     frame_no_sensor = effect.render(
         EffectContext(
             spectrum=silence,
@@ -481,19 +511,31 @@ def test_env_monitor_renders_clock_and_aht20_telemetry() -> None:
             humidity_pct=None,
         )
     )
-    assert int(np.max(frame_no_sensor[19:26, :, :])) > 0
-    assert not np.array_equal(frame_with_sensor, frame_no_sensor)
-
-    frame_fire = effect.render(
-        EffectContext(
-            spectrum=silence,
-            colormap="fire",
-            temperature_c=24.6,
-            humidity_pct=52.0,
-        )
+    assert int(np.max(frame_no_sensor[5:14, 33:62, :])) > 0
+    assert int(np.max(frame_no_sensor[19:27, 33:62, :])) > 0
+    assert int(np.sum(frame_no_sensor[:, 33:63, :])) < int(
+        np.sum(frame_with_sensor[:, 33:63, :])
     )
-    assert not np.array_equal(frame_with_sensor, frame_fire)
 
+    # All 7 colormaps produce distinct frames
+    cmap_frames: dict[str, np.ndarray] = {}
+    for cmap_name in COLORMAPS:
+        cmap_frames[cmap_name] = effect.render(
+            EffectContext(
+                spectrum=silence,
+                colormap=cmap_name,
+                temperature_c=24.6,
+                humidity_pct=52.0,
+            )
+        )
+    names = list(cmap_frames.keys())
+    for i, name_a in enumerate(names):
+        for name_b in names[i + 1 :]:
+            assert not np.array_equal(cmap_frames[name_a], cmap_frames[name_b]), (
+                f"EnvMonitorEffect colormaps {name_a!r} and {name_b!r} produced identical frames"
+            )
+
+    # Music playing adds subtle background spectrum
     loud = np.full(32, 0.85, dtype=np.float32)
     frame_music = effect.render(
         EffectContext(
@@ -504,3 +546,48 @@ def test_env_monitor_renders_clock_and_aht20_telemetry() -> None:
         )
     )
     assert int(np.sum(frame_music)) > int(np.sum(frame_with_sensor))
+
+
+def test_env_monitor_all_digits_and_extreme_values_no_clipping() -> None:
+    from datetime import datetime
+
+    silence = np.zeros(32, dtype=np.float32)
+
+    # Every digit 0-9 renders cleanly in the 6x14 clock without touching x=32 or corners
+    digit_renders: list[np.ndarray] = []
+    for d in range(10):
+        dt = datetime(2026, 12, 15, d, d, 0)
+        eff = EnvMonitorEffect(clock=lambda dt=dt: dt)
+        frame = eff.render(
+            EffectContext(
+                spectrum=silence,
+                colormap="sunset_gold",
+                temperature_c=24.5,
+                humidity_pct=48.0,
+            )
+        )
+        # x=32 column between clock and right panel remains unlit on silence
+        assert int(np.max(frame[:, 32, :])) == 0
+        # M2 digit (x=26..31, y=9..22) is lit and distinct per digit
+        digit_patch = frame[9:23, 26:32, :].copy()
+        assert int(np.max(digit_patch)) > 0
+        digit_renders.append(digit_patch)
+
+    for i in range(10):
+        for j in range(i + 1, 10):
+            assert not np.array_equal(digit_renders[i], digit_renders[j])
+
+    # Long extreme values (-12.5°C and 100%) fit inside x=33..62 without clipping
+    dt_noon = datetime(2026, 12, 15, 12, 34, 30)
+    eff_extreme = EnvMonitorEffect(clock=lambda: dt_noon)
+    frame_extreme = eff_extreme.render(
+        EffectContext(
+            spectrum=silence,
+            colormap="sunset_gold",
+            temperature_c=-12.5,
+            humidity_pct=100.0,
+        )
+    )
+    assert int(np.max(frame_extreme[:, 63, :])) == 0
+    assert int(np.max(frame_extreme[6:13, 39:62, :])) > 0
+    assert int(np.max(frame_extreme[19:26, 40:60, :])) > 0
