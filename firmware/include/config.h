@@ -12,6 +12,8 @@ constexpr uint16_t kPanelChain = 1;
 
 // クロック位相設定（FM6124系ドライバでの右端1列回り込みを防ぐため false に固定）
 constexpr bool kClkPhase = false;
+// ダブルバッファ設定（DMA走査中のdrawPixel書き換えによるティアリング・チラつきを防止）
+constexpr bool kDoubleBuffer = true;
 
 // ESP32-LEDPRO-R2 の HUB75 GPIOピン割り当て（実機検証済み）
 constexpr int8_t kPinR1 = 25;

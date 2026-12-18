@@ -420,9 +420,19 @@ def test_main_window_auto_switches_to_env_monitor_on_silence(qapp: QApplication)
         assert window._effect_combo.currentData() == "peak_bars"  # noqa: SLF001
         assert int(np.max(frame_idle[2:13, :, :])) > 0  # Env Monitor clock lit
 
-        # 3. Audio resumes -> immediately returns from Env Monitor
+        # 3. Single spike (< 3 frames) must NOT wake from Env Monitor,
+        #    while 3 consecutive active frames return to peak_bars
+        t = np.linspace(0.0, 20.0 * np.pi, 2048, dtype=np.float32)
         fake_audio.samples = (0.5 * np.sin(t)).astype(np.float32)
         window.step_frame()
+        assert window.is_auto_env_active is True
+        fake_audio.samples = np.zeros(2048, dtype=np.float32)
+        window.step_frame()
+        assert window.is_auto_env_active is True
+
+        fake_audio.samples = (0.5 * np.sin(t)).astype(np.float32)
+        for _ in range(3):
+            window.step_frame()
         assert window.is_auto_env_active is False
 
         # 4. Disabling the checkbox suppresses auto-switch even on silence
@@ -517,5 +527,41 @@ def test_main_window_fade_transition_on_manual_and_silence_switch(
         assert window.is_auto_env_active is True
         assert window.is_transitioning is False
         assert window.effect_transition.active_effect_id == "env_monitor"
+    finally:
+        window.close()
+
+
+def test_main_window_ignores_transient_empty_media_poll(qapp: QApplication) -> None:
+    del qapp
+    current_track = MediaTrack(title="Same Song", artist="Same Artist", is_playing=True)
+    poller = MediaPoller(fetcher=lambda: current_track)
+    poller.poll_once()
+
+    window = MainWindow(
+        media_poller=poller,
+        auto_start_timer=False,
+        persist_settings=False,
+        enable_tray=False,
+    )
+    try:
+        window._auto_show_np_chk.setChecked(True)  # noqa: SLF001
+        window.step_frame()
+        first_until = window._auto_np_until  # noqa: SLF001
+        assert first_until > 0.0
+
+        # Expire the initial Now Playing overlay
+        window._auto_np_until = 0.0  # noqa: SLF001
+
+        # Transient empty poll (e.g. osascript timeout) followed by same track
+        current_track = MediaTrack()
+        poller.poll_once()
+        window.step_frame()
+
+        current_track = MediaTrack(title="Same Song", artist="Same Artist", is_playing=True)
+        poller.poll_once()
+        window.step_frame()
+
+        # Must NOT re-trigger Now Playing overlay for the exact same track
+        assert window._auto_np_until == 0.0  # noqa: SLF001
     finally:
         window.close()

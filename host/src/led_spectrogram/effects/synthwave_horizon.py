@@ -23,7 +23,8 @@ SUN_CY: Final[float] = 18.0
 SLIT_ROWS: Final[tuple[int, ...]] = (12, 14, 16)
 VANISHING_Y: Final[float] = 15.0
 RADIAL_SPACING: Final[float] = 8.0
-SILENCE_THRESHOLD: Final[float] = 1e-4
+SILENCE_THRESHOLD: Final[float] = 0.002
+WAKE_THRESHOLD: Final[float] = 0.015
 GATE_SNAP_THRESHOLD: Final[float] = 0.012
 HALF_WIDTH: Final[int] = FRAME_WIDTH // 2
 
@@ -160,7 +161,11 @@ class SynthwaveHorizonEffect(Effect):
         dt: float,
     ) -> bool:
         """Update smooth attack/decay envelopes; return False when gated off (silence)."""
-        if instant_energy <= SILENCE_THRESHOLD:
+        if self._gate_env == 0.0:
+            if instant_energy < WAKE_THRESHOLD:
+                return False
+            self._gate_env = min(1.0, max(0.18, instant_energy * 2.5))
+        elif instant_energy <= SILENCE_THRESHOLD:
             decay_gate = math.exp(-dt / 0.16)
             self._gate_env *= decay_gate
             if self._gate_env < GATE_SNAP_THRESHOLD:
@@ -172,16 +177,12 @@ class SynthwaveHorizonEffect(Effect):
                 self._mountain_profile.fill(0.0)
                 return False
         else:
-            # Instant first-frame firing when waking from silence; fast attack otherwise
-            if self._gate_env == 0.0:
-                self._gate_env = min(1.0, max(0.35, instant_energy))
+            attack_gate = 1.0 - math.exp(-dt / 0.015)
+            target_gate = min(1.0, max(0.18, instant_energy))
+            if target_gate >= self._gate_env:
+                self._gate_env += (target_gate - self._gate_env) * attack_gate
             else:
-                attack_gate = 1.0 - math.exp(-dt / 0.015)
-                target_gate = min(1.0, max(0.35, instant_energy))
-                if target_gate >= self._gate_env:
-                    self._gate_env += (target_gate - self._gate_env) * attack_gate
-                else:
-                    self._gate_env *= math.exp(-dt / 0.18)
+                self._gate_env *= math.exp(-dt / 0.18)
 
         # Bass envelope + beat impulse
         if bass_raw >= self._bass_env:

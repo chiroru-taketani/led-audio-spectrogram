@@ -591,3 +591,13 @@ def test_env_monitor_all_digits_and_extreme_values_no_clipping() -> None:
     assert int(np.max(frame_extreme[:, 63, :])) == 0
     assert int(np.max(frame_extreme[6:13, 39:62, :])) > 0
     assert int(np.max(frame_extreme[19:26, 40:60, :])) > 0
+
+
+def test_synthwave_horizon_ignores_subthreshold_noise_without_flicker() -> None:
+    effect = SynthwaveHorizonEffect()
+    tiny_noise = np.full(32, 0.005, dtype=np.float32)
+    for _ in range(20):
+        frame = effect.render(
+            EffectContext(spectrum=tiny_noise, dt=1.0 / 30.0, colormap="synthwave")
+        )
+        assert int(np.max(frame)) == 0

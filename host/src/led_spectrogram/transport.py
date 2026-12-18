@@ -195,8 +195,9 @@ class UdpFrameTransport:
         port: int = DEFAULT_PORT,
         *,
         async_resolve: bool = False,
-        resolve_ttl_sec: float = 5.0,
+        resolve_ttl_sec: float = 30.0,
         retry_interval_sec: float = 2.0,
+        max_send_errors_before_reset: int = 3,
     ) -> None:
         self._lock = threading.Lock()
         self._socket: socket.socket | None = socket.socket(
@@ -207,6 +208,7 @@ class UdpFrameTransport:
         self._async_resolve = async_resolve
         self._resolve_ttl_sec = resolve_ttl_sec
         self._retry_interval_sec = retry_interval_sec
+        self._max_send_errors_before_reset = max(1, int(max_send_errors_before_reset))
 
         self._resolved_ip: str | None = (
             self._host if _is_ipv4_literal(self._host) else None
@@ -219,6 +221,7 @@ class UdpFrameTransport:
         self._closed: bool = False
         self._has_sent: bool = False
         self._latest_telemetry: SensorTelemetry | None = None
+        self._consecutive_send_errors: int = 0
 
     @property
     def host(self) -> str:
@@ -249,6 +252,7 @@ class UdpFrameTransport:
                 )
                 self._last_resolve_time = 0.0
                 self._last_error = None
+                self._consecutive_send_errors = 0
 
     def get_status(self) -> TransportStatus:
         with self._lock:
@@ -263,7 +267,7 @@ class UdpFrameTransport:
                 last_error=self._last_error,
             )
 
-    def resolve(self) -> str | None:
+    def resolve(self, *, clear_on_fail: bool = True) -> str | None:
         """Synchronously resolve the current target host to an IPv4 address."""
         with self._lock:
             host = self._host
@@ -274,6 +278,7 @@ class UdpFrameTransport:
                 self._resolved_ip = host
                 self._last_resolve_time = time.monotonic()
                 self._last_error = None
+                self._consecutive_send_errors = 0
             return host
 
         try:
@@ -286,13 +291,16 @@ class UdpFrameTransport:
                     self._resolved_ip = ip
                     self._last_resolve_time = time.monotonic()
                     self._last_error = None
+                    self._consecutive_send_errors = 0
             return ip
         except OSError as exc:
             with self._lock:
                 if self._host == host:
-                    self._resolved_ip = None
+                    if clear_on_fail:
+                        self._resolved_ip = None
                     self._last_resolve_time = time.monotonic()
-                    self._last_error = f"Host resolve failed ({host}): {exc}"
+                    if clear_on_fail or self._resolved_ip is None:
+                        self._last_error = f"Host resolve failed ({host}): {exc}"
             return None
 
     def _trigger_async_resolve(self, host: str, port: int) -> None:
@@ -310,9 +318,13 @@ class UdpFrameTransport:
             with self._lock:
                 self._resolving = False
                 if self._host == host:
-                    self._resolved_ip = ip
                     self._last_resolve_time = time.monotonic()
-                    self._last_error = err
+                    if ip is not None:
+                        self._resolved_ip = ip
+                        self._last_error = None
+                        self._consecutive_send_errors = 0
+                    elif self._resolved_ip is None:
+                        self._last_error = err
 
         thread = threading.Thread(target=_worker, daemon=True, name="udp-mdns-resolve")
         thread.start()
@@ -350,8 +362,10 @@ class UdpFrameTransport:
             else:
                 if resolved_ip is None and last_time > 0.0 and (now - last_time) < self._retry_interval_sec:
                     return None
-                ip = self.resolve()
-                return (ip, port) if ip is not None else None
+                ip = self.resolve(clear_on_fail=(resolved_ip is None))
+                if ip is not None:
+                    return (ip, port)
+                return (resolved_ip, port) if resolved_ip is not None else None
 
         if resolved_ip is None and resolving:
             return None
@@ -398,13 +412,18 @@ class UdpFrameTransport:
                     sock.sendto(packet, target)
             except OSError as exc:
                 self._last_error = f"UDP send error ({target[0]}:{target[1]}): {exc}"
-                if not _is_ipv4_literal(self._host):
+                self._consecutive_send_errors += 1
+                if (
+                    not _is_ipv4_literal(self._host)
+                    and self._consecutive_send_errors >= self._max_send_errors_before_reset
+                ):
                     self._resolved_ip = None
                 return False
 
             self._frame_id = (self._frame_id + 1) & 0xFFFF
             self._frames_sent += 1
             self._has_sent = True
+            self._consecutive_send_errors = 0
             self._last_error = None
             self._drain_telemetry_locked()
             return True

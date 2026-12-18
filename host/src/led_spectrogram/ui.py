@@ -219,6 +219,8 @@ class MainWindow(QMainWindow):
             self._start_time - self._idle_env_delay_sec
         )
         self._showing_idle_env: bool = False
+        self._audio_wake_frames: int = 0
+        self._audio_wake_required_frames: int = 3
         self._fps = max(10, min(60, int(fps)))
         self._force_quit = False
         self._tray_icon: QSystemTrayIcon | None = None
@@ -1035,16 +1037,18 @@ class MainWindow(QMainWindow):
         self._update_media_label(track)
         temp_c, hum_pct = self._poll_sensor_telemetry()
         self._update_env_sensor_label((temp_c, hum_pct))
-        track_key = (track.title.strip(), track.artist.strip())
-        if track_key != self._last_seen_track_key:
-            self._last_seen_track_key = track_key
-            if (
-                track.has_info
-                and self._auto_show_np_chk.isChecked()
-                and self._effect.effect_id != "now_playing"
-            ):
-                self._auto_np_until = now + float(self._np_duration_spin.value())
-                self._overlay_np_effect.reset()
+        if track.has_info:
+            track_key = (track.title.strip(), track.artist.strip())
+            if track_key != self._last_seen_track_key:
+                self._last_seen_track_key = track_key
+                if (
+                    self._auto_show_np_chk.isChecked()
+                    and self._effect.effect_id != "now_playing"
+                ):
+                    self._auto_np_until = now + float(self._np_duration_spin.value())
+                    self._overlay_np_effect.reset()
+        elif self._last_seen_track_key is None:
+            self._last_seen_track_key = ("", "")
 
         if self._test_pattern_chk.isChecked():
             self._showing_idle_env = False
@@ -1059,12 +1063,30 @@ class MainWindow(QMainWindow):
                 samples = np.zeros(self._analyzer.fft_size, dtype=np.float32)
                 spectrum = self._analyzer.process(samples)
 
-            has_audio_signal = self._audio.is_running and (
-                (spectrum.size > 0 and float(np.max(spectrum)) * self.gain >= 0.03)
-                or (samples.size > 0 and float(np.max(np.abs(samples))) >= 0.002)
-            )
-            if has_audio_signal:
-                self._last_audio_active_time = now
+            if self._audio.is_running:
+                spec_peak = (
+                    float(np.max(spectrum)) * self.gain if spectrum.size > 0 else 0.0
+                )
+                wave_peak = (
+                    float(np.max(np.abs(samples))) if samples.size > 0 else 0.0
+                )
+                if self._showing_idle_env:
+                    wake_signal = spec_peak >= 0.06 or wave_peak >= 0.008
+                    if wake_signal:
+                        self._audio_wake_frames += 1
+                    else:
+                        self._audio_wake_frames = 0
+                    if self._audio_wake_frames >= self._audio_wake_required_frames:
+                        self._last_audio_active_time = now
+                else:
+                    keep_signal = spec_peak >= 0.025 or wave_peak >= 0.002
+                    if keep_signal:
+                        self._last_audio_active_time = now
+                        self._audio_wake_frames = self._audio_wake_required_frames
+                    else:
+                        self._audio_wake_frames = 0
+            else:
+                self._audio_wake_frames = 0
 
             if self._audio.is_running:
                 is_idle_silence = (

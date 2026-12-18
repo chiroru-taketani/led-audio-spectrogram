@@ -261,3 +261,72 @@ def test_transport_receives_telemetry_on_same_udp_socket(
         assert reading.temperature_c == pytest.approx(23.8, abs=0.01)
         assert reading.humidity_pct == pytest.approx(48.5, abs=0.01)
         assert reading.seq == 3
+
+
+def test_transport_preserves_cached_ip_on_transient_mdns_and_send_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    udp_loopback: tuple[object, int],
+) -> None:
+    import socket
+
+    recv_sock, port = udp_loopback
+    del recv_sock
+    frame = np.zeros((MATRIX_HEIGHT, MATRIX_WIDTH, 3), dtype=np.uint8)
+
+    calls = 0
+
+    def _mock_getaddrinfo(
+        host: str,
+        p: int,
+        family: int = 0,
+        type: int = 0,
+    ) -> list[tuple[object, ...]]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return [
+                (
+                    socket.AF_INET,
+                    socket.SOCK_DGRAM,
+                    0,
+                    "",
+                    ("127.0.0.1", p),
+                )
+            ]
+        raise OSError("temporary mDNS lookup failure")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _mock_getaddrinfo)
+
+    with UdpFrameTransport(
+        host="led-spec.local",
+        port=port,
+        async_resolve=True,
+        resolve_ttl_sec=0.01,
+        retry_interval_sec=0.01,
+        max_send_errors_before_reset=3,
+    ) as tx:
+        # Initial synchronous resolve caches 127.0.0.1
+        assert tx.resolve() == "127.0.0.1"
+
+        # Wait past TTL so async re-resolve runs and fails with OSError
+        import time
+
+        time.sleep(0.03)
+        assert tx.send_frame(frame, brightness=64) is True
+        time.sleep(0.05)
+
+        # Cached IP must remain intact even after transient mDNS failure
+        assert tx.get_status().resolved_ip == "127.0.0.1"
+        assert tx.send_frame(frame, brightness=64) is True
+
+        # 1 or 2 transient sendto OSErrors must NOT clear cached IP; 3rd resets it
+        def _fail_send(*_args: object, **_kwargs: object) -> int:
+            raise OSError("ENOBUFS")
+
+        monkeypatch.setattr(tx._socket, "sendto", _fail_send)  # type: ignore[arg-type]  # noqa: SLF001
+        assert tx.send_frame(frame, brightness=64) is False
+        assert tx.get_status().resolved_ip == "127.0.0.1"
+        assert tx.send_frame(frame, brightness=64) is False
+        assert tx.get_status().resolved_ip == "127.0.0.1"
+        assert tx.send_frame(frame, brightness=64) is False
+        assert tx.get_status().resolved_ip is None

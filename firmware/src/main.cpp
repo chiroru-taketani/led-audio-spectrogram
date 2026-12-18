@@ -79,6 +79,17 @@ void ApplyBrightnessIfChanged(uint8_t clamped_brightness) {
     g_current_brightness = clamped_brightness;
 }
 
+void ClearDisplay() {
+    if (g_display == nullptr) {
+        return;
+    }
+    g_display->clearScreen();
+    if (config::kDoubleBuffer) {
+        g_display->flipDMABuffer();
+        g_display->clearScreen();
+    }
+}
+
 void RenderFrameBuffer(const uint16_t* pixels) {
     if (g_display == nullptr || pixels == nullptr) {
         return;
@@ -90,6 +101,9 @@ void RenderFrameBuffer(const uint16_t* pixels) {
                                  static_cast<int16_t>(y),
                                  pixels[row_offset + x]);
         }
+    }
+    if (config::kDoubleBuffer) {
+        g_display->flipDMABuffer();
     }
 }
 
@@ -109,6 +123,7 @@ void setup() {
 
     HUB75_I2S_CFG mxconfig(config::kPanelResX, config::kPanelResY, config::kPanelChain, pins);
     mxconfig.clkphase = config::kClkPhase;
+    mxconfig.double_buff = config::kDoubleBuffer;
 
     g_display.reset(new MatrixPanel_I2S_DMA(mxconfig));
     if (!g_display || !g_display->begin()) {
@@ -119,13 +134,14 @@ void setup() {
 
     g_current_brightness = config::ClampBrightness(config::kDefaultBrightness);
     g_display->setBrightness8(g_current_brightness);
-    g_display->clearScreen();
+    ClearDisplay();
     g_display_active = false;
     g_last_valid_packet_ms = millis();
-    Serial.printf("[boot] Display initialized (brightness=%u/%u, clkphase=%s).\n",
+    Serial.printf("[boot] Display initialized (brightness=%u/%u, clkphase=%s, double_buff=%s).\n",
                   static_cast<unsigned int>(g_current_brightness),
                   static_cast<unsigned int>(config::kMaxSafeBrightness),
-                  config::kClkPhase ? "true" : "false");
+                  config::kClkPhase ? "true" : "false",
+                  config::kDoubleBuffer ? "true" : "false");
 
     g_aht20.Begin(config::kPinI2cSda, config::kPinI2cScl);
     g_network.Begin();
@@ -191,7 +207,7 @@ void loop() {
 
     if (g_display_active &&
         (now_ms - g_last_valid_packet_ms) >= config::kSignalTimeoutMs) {
-        g_display->clearScreen();
+        ClearDisplay();
         g_display_active = false;
         g_receiver.Reset();
         Serial.printf("[timeout] No valid packet for %lu ms. Display cleared.\n",
