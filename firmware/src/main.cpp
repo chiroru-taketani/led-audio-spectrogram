@@ -158,6 +158,8 @@ void loop() {
     g_aht20.Update(now_ms);
 
     bool peer_changed = false;
+    bool frame_to_render = false;
+    uint8_t latest_brightness = g_current_brightness;
     uint8_t packets_processed = 0;
     while (packets_processed < kMaxPacketsPerLoop) {
         const firmware::UdpReadStatus read_status =
@@ -188,10 +190,15 @@ void loop() {
 
         g_last_valid_packet_ms = now_ms;
         if (result.frame_ready) {
-            ApplyBrightnessIfChanged(result.clamped_brightness);
-            RenderFrameBuffer(g_receiver.FrameBuffer());
-            g_display_active = true;
+            latest_brightness = result.clamped_brightness;
+            frame_to_render = true;
         }
+    }
+
+    if (frame_to_render) {
+        ApplyBrightnessIfChanged(latest_brightness);
+        RenderFrameBuffer(g_receiver.FrameBuffer());
+        g_display_active = true;
     }
 
     if (g_has_peer && g_network.IsUdpReady() &&
